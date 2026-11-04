@@ -197,10 +197,17 @@ docs/任务卡/M*/                任务卡（Opus 编写）
 
 - 常量定义在 `tests/Bulwark.Testing/TestCategories.cs`。
 - 需要提权的测试在未提权时用 `Assert.Skip(...)` 跳过，而不是失败。
-- 公司电脑上的测试命令：
-  ```powershell
-  dotnet test --filter "Category!=RequiresAdmin&Category!=Mutating&Category!=VmOnly"
-  ```
+- 测试运行器是 **Microsoft Testing Platform（MTP）**，由 `global.json` 的 `test.runner` 启用（xUnit v3 4.x 只支持 MTP v2，.NET 10 SDK 的 VSTest 模式无法运行）。因此**不能**使用 VSTest 的 `--filter "Category!=..."` 表达式；指定解决方案 / 项目统一用 `--solution` / `--project`。一律使用下面的写法：
+
+  | 场景 | 命令 |
+  |---|---|
+  | 公司电脑（`eng\verify.cmd` 同此） | `dotnet test --solution Bulwark.slnx --filter-not-trait "Category=RequiresAdmin" --filter-not-trait "Category=Mutating" --filter-not-trait "Category=VmOnly"` |
+  | CI（运行器已提权） | `dotnet test --solution Bulwark.slnx -c Release --no-build --filter-not-trait "Category=Mutating" --filter-not-trait "Category=VmOnly" --report-xunit-trx --results-directory TestResults` |
+  | 单个项目 | `dotnet test --project tests/Bulwark.Core.Tests`（可再加上面的过滤参数） |
+  | 按命名空间 / 类 / 方法筛选 | `--filter-namespace`、`--filter-class`、`--filter-method`（xUnit 的 MTP 参数，取值为完整名称） |
+
+- 退出码 **8** 表示“过滤后一个测试也没有运行”，视为失败，**不要**用 `--ignore-exit-code 8` 掩盖。因此每个测试项目都必须至少有一个在公司电脑过滤条件下会运行的测试；做不到时停下来报告。
+- xUnit v3 会带入 MTP 的使用数据上报扩展。运行测试的环境必须设置 `DOTNET_CLI_TELEMETRY_OPTOUT=1`（或 `TESTINGPLATFORM_TELEMETRY_OPTOUT=1`）：开发电脑按 [开发环境搭建.md](docs/项目搭建/开发环境搭建.md) 设置用户环境变量，`eng\verify.cmd` 和 CI 在脚本中设置。
 
 ---
 
@@ -241,7 +248,7 @@ docs/任务卡/M*/                任务卡（Opus 编写）
 
 - [ ] 任务卡中的验收标准全部满足（逐条列出结果）
 - [ ] `dotnet build -c Release` 无警告无错误
-- [ ] `dotnet test`（按所在电脑的分类过滤）全部通过
+- [ ] `dotnet test --solution Bulwark.slnx`（按所在电脑的分类过滤，写法见 §6.3）全部通过；或直接运行 `eng\verify.cmd`
 - [ ] `dotnet format --verify-no-changes` 通过
 - [ ] 涉及前端时，§7 的检查全部通过
 - [ ] 没有修改任务卡范围之外的文件（生成文件、锁文件除外）
