@@ -2,7 +2,7 @@ import type { WebViewLike } from '../types/webview';
 import type { ApiClient } from './client';
 import { RpcErrorCodes, type ServerInfo } from './contracts.gen';
 import { ApiError } from './errors';
-import type { ShellInfo } from './shell';
+import type { ConnectionState, ShellInfo } from './shell';
 
 const requestTimeoutMs = 30_000;
 
@@ -31,7 +31,7 @@ export class BridgeApiClient implements ApiClient {
   private readonly webview: WebViewLike;
   private readonly timeoutMs: number;
   private readonly pending = new Map<string, PendingRequest>();
-  private readonly connectionListeners = new Set<(connected: boolean) => void>();
+  private readonly connectionListeners = new Set<(state: ConnectionState) => void>();
 
   constructor(webview: WebViewLike, timeoutMs: number = requestTimeoutMs) {
     this.webview = webview;
@@ -47,7 +47,7 @@ export class BridgeApiClient implements ApiClient {
     return this.request<ServerInfo>('user.getServerInfo');
   }
 
-  onConnectionChanged(listener: (connected: boolean) => void): () => void {
+  onConnectionChanged(listener: (state: ConnectionState) => void): () => void {
     this.connectionListeners.add(listener);
     return () => {
       this.connectionListeners.delete(listener);
@@ -99,9 +99,12 @@ export class BridgeApiClient implements ApiClient {
     if (message.type === 'event' && message.name === 'connection.changed') {
       const payload = message.payload;
       if (isRecord(payload) && typeof payload.connected === 'boolean') {
-        const connected = payload.connected;
+        const state: ConnectionState = {
+          connected: payload.connected,
+          reason: typeof payload.reason === 'string' ? payload.reason : null,
+        };
         for (const listener of [...this.connectionListeners]) {
-          listener(connected);
+          listener(state);
         }
       }
     }

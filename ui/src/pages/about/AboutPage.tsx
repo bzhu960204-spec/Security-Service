@@ -1,6 +1,7 @@
 import { Alert, Descriptions, Spin } from 'antd';
 import dayjs from 'dayjs';
 import { ApiError } from '../../api/errors';
+import { useConnectionState } from '../../hooks/useConnectionState';
 import { useServerInfo } from '../../hooks/useServerInfo';
 import { useShellInfo } from '../../hooks/useShellInfo';
 import { formatUptime } from './formatUptime';
@@ -8,6 +9,18 @@ import { formatUptime } from './formatUptime';
 export function AboutPage() {
   const server = useServerInfo();
   const shell = useShellInfo();
+  const connection = useConnectionState();
+
+  if (connection.connected === false) {
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        message="未连接到壁垒服务"
+        description={connection.reason ?? '正在尝试重新连接…'}
+      />
+    );
+  }
 
   if (server.isPending) {
     return <Spin />;

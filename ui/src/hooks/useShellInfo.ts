@@ -10,10 +10,14 @@ export function useShellInfo() {
 
   useEffect(
     () =>
-      apiClient.onConnectionChanged((connected) => {
+      apiClient.onConnectionChanged((state) => {
         queryClient.setQueryData<ShellInfo>(queryKey, (previous) =>
-          previous ? { ...previous, connected } : previous,
+          previous ? { ...previous, connected: state.connected } : previous,
         );
+        if (state.connected) {
+          // 重新连上后立即刷新服务信息，不必等下一次轮询
+          void queryClient.invalidateQueries({ queryKey: ['serverInfo'] });
+        }
       }),
     [queryClient],
   );

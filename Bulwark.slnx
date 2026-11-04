@@ -11,10 +11,15 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Bulwark.Architecture.Tests/Bulwark.Architecture.Tests.csproj" />
+    <Project Path="tests/Bulwark.ContractsGen.Tests/Bulwark.ContractsGen.Tests.csproj" />
     <Project Path="tests/Bulwark.Core.Tests/Bulwark.Core.Tests.csproj" />
+    <Project Path="tests/Bulwark.Desktop.Tests/Bulwark.Desktop.Tests.csproj" />
     <Project Path="tests/Bulwark.Platform.Windows.Tests/Bulwark.Platform.Windows.Tests.csproj" />
     <Project Path="tests/Bulwark.Service.Tests/Bulwark.Service.Tests.csproj" />
     <Project Path="tests/Bulwark.Storage.Tests/Bulwark.Storage.Tests.csproj" />
     <Project Path="tests/Bulwark.Testing/Bulwark.Testing.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Bulwark.ContractsGen/Bulwark.ContractsGen.csproj" />
   </Folder>
 </Solution>

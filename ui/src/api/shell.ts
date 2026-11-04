@@ -4,3 +4,9 @@ export interface ShellInfo {
   environment: string;
   connected: boolean;
 }
+
+/** connection.changed 事件的内容；已连接时没有 reason */
+export interface ConnectionState {
+  connected: boolean;
+  reason?: string | null;
+}

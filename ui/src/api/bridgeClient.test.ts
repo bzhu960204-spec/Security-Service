@@ -144,7 +144,30 @@ describe('BridgeApiClient', () => {
     webview.receive({ type: 'event', name: 'connection.changed', payload: { connected: true } });
 
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledWith(false);
+    expect(listener).toHaveBeenCalledWith({ connected: false, reason: null });
+  });
+
+  it('passes the disconnect reason of connection.changed to listeners', () => {
+    const listener = vi.fn();
+    client.onConnectionChanged(listener);
+
+    webview.receive({
+      type: 'event',
+      name: 'connection.changed',
+      payload: { connected: false, reason: '版本不一致' },
+    });
+
+    expect(listener).toHaveBeenCalledWith({ connected: false, reason: '版本不一致' });
+  });
+
+  it('ignores connection.changed events whose payload is malformed', () => {
+    const listener = vi.fn();
+    client.onConnectionChanged(listener);
+
+    webview.receive({ type: 'event', name: 'connection.changed', payload: { connected: 'yes' } });
+    webview.receive({ type: 'event', name: 'connection.changed', payload: null });
+
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it('removes its message listener on dispose', () => {

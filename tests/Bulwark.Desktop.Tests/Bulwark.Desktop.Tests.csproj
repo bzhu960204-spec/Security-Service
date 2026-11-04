@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 与 Bulwark.Desktop 一致：避免 WinForms 与 WPF 的 Application 同名造成歧义 -->
+    <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Bulwark.Contracts\Bulwark.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Bulwark.Desktop\Bulwark.Desktop.csproj" />
+    <ProjectReference Include="..\..\src\Bulwark.Ipc\Bulwark.Ipc.csproj" />
+    <ProjectReference Include="..\Bulwark.Testing\Bulwark.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

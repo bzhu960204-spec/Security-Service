@@ -1,6 +1,6 @@
 import type { ApiClient } from './client';
 import type { ServerInfo } from './contracts.gen';
-import type { ShellInfo } from './shell';
+import type { ConnectionState, ShellInfo } from './shell';
 
 const mockDelayMs = 200;
 
@@ -27,8 +27,8 @@ export class MockApiClient implements ApiClient {
     };
   }
 
-  onConnectionChanged(listener: (connected: boolean) => void): () => void {
-    listener(true);
+  onConnectionChanged(listener: (state: ConnectionState) => void): () => void {
+    listener({ connected: true });
     return () => undefined;
   }
 }

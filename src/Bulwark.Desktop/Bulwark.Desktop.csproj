@@ -13,4 +13,30 @@
     <Using Remove="System.Windows.Forms" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Extensions.Logging" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="Serilog.Sinks.Async" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bulwark.Contracts\Bulwark.Contracts.csproj" />
+    <ProjectReference Include="..\Bulwark.Ipc\Bulwark.Ipc.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Bulwark.Desktop.Tests" />
+  </ItemGroup>
+
+  <!-- 前端由打包流程先构建；.NET 构建不调用 npm（ADR-0008 §8） -->
+  <PropertyGroup>
+    <UiDistDirectory>$(MSBuildThisFileDirectory)..\..\ui\dist\</UiDistDirectory>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(UiDistDirectory)index.html')">
+    <Content Include="$(UiDistDirectory)**" Link="ui\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

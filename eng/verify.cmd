@@ -23,5 +23,9 @@ echo === test ===
 dotnet test --solution Bulwark.slnx -c Release --no-build --filter-not-trait "Category=RequiresAdmin" --filter-not-trait "Category=Mutating" --filter-not-trait "Category=VmOnly"
 if errorlevel 1 exit /b 1
 
+echo === contracts ===
+dotnet run --project tools/Bulwark.ContractsGen -c Release --no-build -- --check --out ui/src/api/contracts.gen.ts
+if errorlevel 1 exit /b 1
+
 echo === verify OK ===
 exit /b 0
