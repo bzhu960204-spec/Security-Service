@@ -19,7 +19,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Bulwark.Contracts\Bulwark.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Bulwark.Core\Bulwark.Core.csproj" />
+    <ProjectReference Include="..\..\src\Bulwark.Ipc\Bulwark.Ipc.csproj" />
     <ProjectReference Include="..\..\src\Bulwark.Platform.Windows\Bulwark.Platform.Windows.csproj" />
     <ProjectReference Include="..\..\src\Bulwark.Service\Bulwark.Service.csproj" />
     <ProjectReference Include="..\Bulwark.Testing\Bulwark.Testing.csproj" />

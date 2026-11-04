@@ -12,7 +12,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Bulwark.Contracts\Bulwark.Contracts.csproj" />
     <ProjectReference Include="..\Bulwark.Core\Bulwark.Core.csproj" />
+    <ProjectReference Include="..\Bulwark.Ipc\Bulwark.Ipc.csproj" />
   </ItemGroup>
 
 </Project>

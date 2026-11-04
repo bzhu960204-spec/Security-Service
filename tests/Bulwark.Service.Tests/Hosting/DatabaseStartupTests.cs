@@ -2,6 +2,8 @@ using Bulwark.Core.Events;
 using Bulwark.Core.Hosting;
 using Bulwark.Platform.Windows.Hosting;
 using Bulwark.Service.Hosting;
+using Bulwark.Service.Ipc;
+using Bulwark.Service.Tests.Ipc;
 using Bulwark.Storage.Migrations;
 using Bulwark.Testing;
 
@@ -18,7 +20,11 @@ public sealed class DatabaseStartupTests
     private static IHost BuildHost(IAppPaths paths) =>
         ServiceHost.CreateBuilder(
             ["--environment", Environments.Development],
-            builder => builder.Services.AddSingleton(paths)).Build();
+            builder =>
+            {
+                builder.Services.AddSingleton(paths);
+                builder.Services.AddSingleton(new IpcOptions { PipeNameSuffixOverride = IpcTestServer.NewSuffix() });
+            }).Build();
 
     private static AppPaths CreatePaths(TempDirectory temp) =>
         AppPaths.CreateForTest(ProcessRole.Service, temp.Path, temp.Path, Path.Combine(temp.Path, "config"));

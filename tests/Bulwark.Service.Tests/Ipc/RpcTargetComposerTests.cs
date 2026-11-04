@@ -1,0 +1,89 @@
+using Bulwark.Contracts;
+using Bulwark.Ipc;
+using Bulwark.Service.Ipc;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+using NSubstitute;
+
+using StreamJsonRpc;
+
+namespace Bulwark.Service.Tests.Ipc;
+
+public sealed class RpcTargetComposerTests
+{
+    private static ServiceProvider CreateServices()
+    {
+        var environment = Substitute.For<IHostEnvironment>();
+        environment.EnvironmentName.Returns(Environments.Development);
+        return new ServiceCollection()
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton<ServiceClock>()
+            .AddSingleton(environment)
+            .BuildServiceProvider();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Compose_UserChannel_NeverIncludesAdminTarget(bool elevated, bool system)
+    {
+        using var services = CreateServices();
+        var caller = TestCallers.Create(PipeChannel.User, elevated, system);
+
+        var targets = RpcTargetComposer.Compose(caller, services);
+
+        var target = Assert.Single(targets);
+        Assert.IsType<UserApiTarget>(target.Target);
+        Assert.Equal(RpcMethodNames.UserPrefix, target.MethodNamePrefix);
+        Assert.DoesNotContain(targets, t => t.Target is IAdminApi);
+    }
+
+    [Fact]
+    public void Compose_AdminChannelNonAdmin_Throws()
+    {
+        using var services = CreateServices();
+        var caller = TestCallers.Create(PipeChannel.Admin);
+
+        var ex = Assert.Throws<LocalRpcException>(() => RpcTargetComposer.Compose(caller, services));
+
+        Assert.Equal(RpcErrorCodes.AccessDenied, ex.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Compose_AdminChannelAdministrator_IncludesUserAndAdminTargets(bool elevated, bool system)
+    {
+        using var services = CreateServices();
+        var caller = TestCallers.Create(PipeChannel.Admin, elevated, system);
+
+        var targets = RpcTargetComposer.Compose(caller, services);
+
+        Assert.Equal(2, targets.Count);
+        Assert.IsType<UserApiTarget>(targets[0].Target);
+        Assert.Equal(RpcMethodNames.UserPrefix, targets[0].MethodNamePrefix);
+        var admin = Assert.IsType<AdminApiTarget>(targets[1].Target);
+        Assert.Equal(RpcMethodNames.AdminPrefix, targets[1].MethodNamePrefix);
+        Assert.Same(caller, admin.Caller.Context);
+    }
+
+    [Fact]
+    public async Task UserApiTarget_WhoAmI_MapsCallerContext()
+    {
+        using var services = CreateServices();
+        var caller = TestCallers.Create(PipeChannel.Admin, elevated: true);
+        var target = Assert.IsType<UserApiTarget>(RpcTargetComposer.Compose(caller, services)[0].Target);
+
+        var info = await target.WhoAmIAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(caller.UserSid, info.UserSid);
+        Assert.Equal(caller.UserName, info.UserName);
+        Assert.Equal(caller.ProcessId, info.ProcessId);
+        Assert.True(info.IsElevatedAdministrator);
+        Assert.False(info.IsLocalSystem);
+        Assert.Equal("Admin", info.Channel);
+    }
+}
