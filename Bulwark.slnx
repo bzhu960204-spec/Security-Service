@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Bulwark.Cli/Bulwark.Cli.csproj" />
+    <Project Path="src/Bulwark.Contracts/Bulwark.Contracts.csproj" />
+    <Project Path="src/Bulwark.Core/Bulwark.Core.csproj" />
+    <Project Path="src/Bulwark.Desktop/Bulwark.Desktop.csproj" />
+    <Project Path="src/Bulwark.Ipc/Bulwark.Ipc.csproj" />
+    <Project Path="src/Bulwark.Platform.Windows/Bulwark.Platform.Windows.csproj" />
+    <Project Path="src/Bulwark.Service/Bulwark.Service.csproj" />
+    <Project Path="src/Bulwark.Storage/Bulwark.Storage.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Bulwark.Architecture.Tests/Bulwark.Architecture.Tests.csproj" />
+    <Project Path="tests/Bulwark.Core.Tests/Bulwark.Core.Tests.csproj" />
+    <Project Path="tests/Bulwark.Platform.Windows.Tests/Bulwark.Platform.Windows.Tests.csproj" />
+    <Project Path="tests/Bulwark.Service.Tests/Bulwark.Service.Tests.csproj" />
+    <Project Path="tests/Bulwark.Testing/Bulwark.Testing.csproj" />
+  </Folder>
+</Solution>
