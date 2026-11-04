@@ -30,7 +30,7 @@ public static class CallerIdentityReader
         try
         {
             // RunAsClient 内只读取令牌中已有的信息；名称解析等需要访问系统资源的事都在返回之后做
-            pipe.RunAsClient(() => snapshot = ReadCurrentIdentity());
+            pipe.RunAsClient(() => snapshot = ReadCurrentIdentity(requireClientToken: true));
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or SecurityException or Win32Exception or ArgumentException)
         {
@@ -55,9 +55,19 @@ public static class CallerIdentityReader
         };
     }
 
-    private static IdentitySnapshot? ReadCurrentIdentity()
+    internal static IdentitySnapshot? ReadCurrentIdentity(bool requireClientToken)
     {
         using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+
+        // 无条件读取，让预热也覆盖这个属性
+        var level = identity.ImpersonationLevel;
+
+        // None 表示读到的是进程令牌而不是客户端令牌；Production 中那是 SYSTEM，绝不能当成调用方
+        if (requireClientToken && level == TokenImpersonationLevel.None)
+        {
+            return null;
+        }
+
         if (identity.IsAnonymous || identity.IsGuest || identity.User is null)
         {
             return null;
@@ -85,7 +95,7 @@ public static class CallerIdentityReader
     {
         try
         {
-            var snapshot = ReadCurrentIdentity();
+            var snapshot = ReadCurrentIdentity(requireClientToken: false);
             if (snapshot is not null)
             {
                 _ = ResolveUserName(snapshot.UserSid);
@@ -110,5 +120,5 @@ public static class CallerIdentityReader
         }
     }
 
-    private sealed record IdentitySnapshot(string UserSid, bool IsLocalSystem, bool IsElevatedAdministrator);
+    internal sealed record IdentitySnapshot(string UserSid, bool IsLocalSystem, bool IsElevatedAdministrator);
 }

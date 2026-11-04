@@ -24,7 +24,7 @@ internal static class ServerIdentityVerifier
         "Bulwark",
         "Bulwark.Service.exe");
 
-    /// <summary>规范化后不区分大小写比较；任何无法规范化的输入都视为不可信。</summary>
+    /// <summary>实际路径必须已经是规范形式，再与期望路径不区分大小写比较；任何无法规范化的输入都视为不可信。</summary>
     internal static bool IsTrustedServerImage(string actualImagePath, string expectedImagePath)
     {
         if (string.IsNullOrWhiteSpace(actualImagePath) || string.IsNullOrWhiteSpace(expectedImagePath))
@@ -32,16 +32,17 @@ internal static class ServerIdentityVerifier
             return false;
         }
 
-        // 首尾空白不做修剪：Windows 会把尾随空格解析成另一个名字相同的文件，宁可拒绝
-        if (actualImagePath != actualImagePath.Trim())
-        {
-            return false;
-        }
-
+        // QueryFullProcessImageName 返回的是规范路径；规范化会去掉段末的 '.' 和空格、改写 '/' 和 '..'，
+        // 凡是需要规范化才相等的一律不信任
         try
         {
+            if (!string.Equals(Path.GetFullPath(actualImagePath), actualImagePath, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
             return string.Equals(
-                Path.GetFullPath(actualImagePath),
+                actualImagePath,
                 Path.GetFullPath(expectedImagePath),
                 StringComparison.OrdinalIgnoreCase);
         }

@@ -38,6 +38,7 @@ public sealed class RpcTargetComposerTests
         var target = Assert.Single(targets);
         Assert.IsType<UserApiTarget>(target.Target);
         Assert.Equal(RpcMethodNames.UserPrefix, target.MethodNamePrefix);
+        Assert.Equal(typeof(IUserApi), target.ContractType);
         Assert.DoesNotContain(targets, t => t.Target is IAdminApi);
     }
 
@@ -65,8 +66,10 @@ public sealed class RpcTargetComposerTests
         Assert.Equal(2, targets.Count);
         Assert.IsType<UserApiTarget>(targets[0].Target);
         Assert.Equal(RpcMethodNames.UserPrefix, targets[0].MethodNamePrefix);
+        Assert.Equal(typeof(IUserApi), targets[0].ContractType);
         var admin = Assert.IsType<AdminApiTarget>(targets[1].Target);
         Assert.Equal(RpcMethodNames.AdminPrefix, targets[1].MethodNamePrefix);
+        Assert.Equal(typeof(IAdminApi), targets[1].ContractType);
         Assert.Same(caller, admin.Caller.Context);
     }
 

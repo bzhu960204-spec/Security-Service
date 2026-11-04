@@ -10,15 +10,35 @@ using StreamJsonRpc;
 namespace Bulwark.Service.Ipc;
 
 /// <summary>单个连接的处理：识别调用方 → 管理员管道再次检查 → 注册目标 → 等待连接结束。连接中的异常只关闭这个连接（ADR-0006 §4）。</summary>
-internal sealed partial class ConnectionHandler(ILogger<ConnectionHandler> logger, IServiceProvider services)
+internal sealed partial class ConnectionHandler
 {
+    private readonly ILogger<ConnectionHandler> logger;
+    private readonly IServiceProvider services;
+    private readonly Func<NamedPipeServerStream, PipeChannel, CallerContext?> readCaller;
+
+    public ConnectionHandler(ILogger<ConnectionHandler> logger, IServiceProvider services)
+        : this(logger, services, CallerIdentityReader.Read)
+    {
+    }
+
+    // 测试用：注入识别调用方的方法
+    internal ConnectionHandler(
+        ILogger<ConnectionHandler> logger,
+        IServiceProvider services,
+        Func<NamedPipeServerStream, PipeChannel, CallerContext?> readCaller)
+    {
+        this.logger = logger;
+        this.services = services;
+        this.readCaller = readCaller;
+    }
+
     public async Task HandleAsync(NamedPipeServerStream pipe, PipeChannel channel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pipe);
 
         try
         {
-            var caller = CallerIdentityReader.Read(pipe, channel);
+            var caller = readCaller(pipe, channel);
             if (caller is null)
             {
                 LogUnidentifiedCaller(channel);
@@ -37,14 +57,7 @@ internal sealed partial class ConnectionHandler(ILogger<ConnectionHandler> logge
             var targets = RpcTargetComposer.Compose(caller, services);
 
             using var rpc = new BulwarkJsonRpc(new HeaderDelimitedMessageHandler(pipe, BulwarkJson.CreateFormatter()), logger);
-            foreach (var target in targets)
-            {
-                rpc.AddLocalRpcTarget(target.Target, new JsonRpcTargetOptions
-                {
-                    MethodNameTransform = RpcMethodNames.Transform(target.MethodNamePrefix),
-                });
-            }
-
+            RpcTargetRegistration.Register(rpc, targets);
             rpc.StartListening();
             LogConnected(caller.UserName, caller.UserSid, caller.ProcessId, channel);
 
@@ -65,7 +78,7 @@ internal sealed partial class ConnectionHandler(ILogger<ConnectionHandler> logge
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Rejected a connection on the {Channel} pipe: the caller identity could not be determined")]
+    [LoggerMessage(EventId = LogEventIds.AuthAnomaly, Level = LogLevel.Warning, Message = "Rejected a connection on the {Channel} pipe: the caller identity could not be determined")]
     private partial void LogUnidentifiedCaller(PipeChannel channel);
 
     [LoggerMessage(EventId = LogEventIds.AuthAnomaly, Level = LogLevel.Warning, Message = "Non-administrator {UserSid} (process {ProcessId}) reached the admin pipe; disconnecting. The pipe ACL may be misconfigured")]

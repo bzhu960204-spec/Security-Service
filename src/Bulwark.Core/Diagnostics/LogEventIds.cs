@@ -12,7 +12,7 @@ public static class LogEventIds
     /// <summary>未处理异常、致命错误。</summary>
     public const int Fatal = 1900;
 
-    /// <summary>鉴权异常（管理员管道出现非管理员、管道被抢注）。</summary>
+    /// <summary>鉴权异常（无法识别调用方、管理员管道出现非管理员、管道被抢注）。</summary>
     public const int AuthAnomaly = 2001;
 
     /// <summary>安全上限降低 / 紧急开关触发。</summary>

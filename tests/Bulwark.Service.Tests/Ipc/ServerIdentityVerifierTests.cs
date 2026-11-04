@@ -42,12 +42,16 @@ public sealed class ServerIdentityVerifierTests
     [Theory]
     [InlineData(@"C:\Program Files\Bulwark\Bulwark.Service.exe")]
     [InlineData(@"c:\program files\bulwark\BULWARK.SERVICE.EXE")]
-    [InlineData(@"C:\Program Files\Bulwark\..\Bulwark\Bulwark.Service.exe")]
-    [InlineData(@"C:\Program Files\.\Bulwark\Bulwark.Service.exe")]
-    public void IsTrustedServerImage_SamePathAfterNormalization_ReturnsTrue(string actual) =>
+    public void IsTrustedServerImage_SamePathOrDifferentCaseOnly_ReturnsTrue(string actual) =>
         Assert.True(ServerIdentityVerifier.IsTrustedServerImage(actual, Expected));
 
     [Theory]
+    [InlineData(@"C:\Program Files\Bulwark\..\Bulwark\Bulwark.Service.exe")]
+    [InlineData(@"C:\Program Files\.\Bulwark\Bulwark.Service.exe")]
+    [InlineData(@"C:\Program Files\Bulwark\Bulwark.Service.exe.")]
+    [InlineData(@"C:\Program Files\Bulwark\Bulwark.Service.exe. .")]
+    [InlineData(@"C:\Program Files.\Bulwark\Bulwark.Service.exe")]
+    [InlineData(@"C:/Program Files/Bulwark/Bulwark.Service.exe")]
     [InlineData(@"C:\Program Files\Bulwark\..\Evil\Bulwark.Service.exe")]
     [InlineData(@"C:\Program Files\Bulwark\Bulwark.Service.exe ")]
     [InlineData(@" C:\Program Files\Bulwark\Bulwark.Service.exe")]

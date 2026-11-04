@@ -1,3 +1,4 @@
+using Bulwark.Contracts;
 using Bulwark.Ipc;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +23,7 @@ public static class RpcTargetComposer
                 return
                 [
                     CreateUserTarget(caller, services),
-                    new RpcTarget(ActivatorUtilities.CreateInstance<AdminApiTarget>(services, admin), RpcMethodNames.AdminPrefix),
+                    new RpcTarget(ActivatorUtilities.CreateInstance<AdminApiTarget>(services, admin), typeof(IAdminApi), RpcMethodNames.AdminPrefix),
                 ];
 
             default:
@@ -31,5 +32,5 @@ public static class RpcTargetComposer
     }
 
     private static RpcTarget CreateUserTarget(CallerContext caller, IServiceProvider services) =>
-        new(ActivatorUtilities.CreateInstance<UserApiTarget>(services, caller), RpcMethodNames.UserPrefix);
+        new(ActivatorUtilities.CreateInstance<UserApiTarget>(services, caller), typeof(IUserApi), RpcMethodNames.UserPrefix);
 }
