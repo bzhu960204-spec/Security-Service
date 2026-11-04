@@ -2,6 +2,8 @@ using Bulwark.Core;
 using Bulwark.Core.Hosting;
 using Bulwark.Platform.Windows.Hosting;
 using Bulwark.Service.Hosting;
+using Bulwark.Service.Ipc;
+using Bulwark.Service.Tests.Ipc;
 using Bulwark.Testing;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +26,11 @@ public sealed class ServiceHostTests
 
         using (var host = ServiceHost.CreateBuilder(
             ["--environment", Environments.Development],
-            builder => builder.Services.AddSingleton<IAppPaths>(paths)).Build())
+            builder =>
+            {
+                builder.Services.AddSingleton<IAppPaths>(paths);
+                builder.Services.AddSingleton(new IpcOptions { PipeNameSuffixOverride = IpcTestServer.NewSuffix() });
+            }).Build())
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
@@ -52,7 +58,11 @@ public sealed class ServiceHostTests
 
         using var host = ServiceHost.CreateBuilder(
             ["--environment", Environments.Development],
-            builder => builder.Services.AddSingleton<IAppPaths>(paths)).Build();
+            builder =>
+            {
+                builder.Services.AddSingleton<IAppPaths>(paths);
+                builder.Services.AddSingleton(new IpcOptions { PipeNameSuffixOverride = IpcTestServer.NewSuffix() });
+            }).Build();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await host.StartAsync(timeout.Token);
 

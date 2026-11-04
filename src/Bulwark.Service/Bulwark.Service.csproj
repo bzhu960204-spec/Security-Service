@@ -13,10 +13,13 @@
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="Serilog.Sinks.Async" />
     <PackageReference Include="Serilog.Sinks.EventLog" />
+    <PackageReference Include="StreamJsonRpc" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Bulwark.Contracts\Bulwark.Contracts.csproj" />
     <ProjectReference Include="..\Bulwark.Core\Bulwark.Core.csproj" />
+    <ProjectReference Include="..\Bulwark.Ipc\Bulwark.Ipc.csproj" />
     <ProjectReference Include="..\Bulwark.Platform.Windows\Bulwark.Platform.Windows.csproj" />
     <ProjectReference Include="..\Bulwark.Storage\Bulwark.Storage.csproj" />
   </ItemGroup>

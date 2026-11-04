@@ -1,1 +1,12 @@
 // CsWin32 要生成的 Win32 函数与常量，每行一个；管道与身份校验所需的 API 在 T0.6 中添加。
+GetNamedPipeServerProcessId
+OpenSCManager
+OpenService
+QueryServiceStatusEx
+CloseServiceHandle
+OpenProcess
+QueryFullProcessImageName
+SC_MANAGER_CONNECT
+SERVICE_QUERY_STATUS
+SERVICE_STATUS_PROCESS
+PROCESS_ACCESS_RIGHTS

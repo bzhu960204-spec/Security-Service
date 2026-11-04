@@ -2,6 +2,7 @@ using System.Globalization;
 
 using Bulwark.Core.Hosting;
 using Bulwark.Platform.Windows.Hosting;
+using Bulwark.Service.Ipc;
 using Bulwark.Storage;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,7 @@ internal static class ServiceHost
         // 必须注册在其他 hosted service 之前：迁移完成后才允许使用数据库
         builder.Services.AddHostedService<DatabaseInitializer>();
         builder.Services.AddHostedService<ServiceLifetimeLogger>();
+        builder.Services.AddBulwarkIpc();
 
         configure?.Invoke(builder);
 
