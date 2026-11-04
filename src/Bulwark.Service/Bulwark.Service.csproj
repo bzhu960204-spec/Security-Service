@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Bulwark.Core\Bulwark.Core.csproj" />
     <ProjectReference Include="..\Bulwark.Platform.Windows\Bulwark.Platform.Windows.csproj" />
+    <ProjectReference Include="..\Bulwark.Storage\Bulwark.Storage.csproj" />
   </ItemGroup>
 
   <ItemGroup>

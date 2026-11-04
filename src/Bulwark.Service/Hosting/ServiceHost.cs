@@ -2,6 +2,7 @@ using System.Globalization;
 
 using Bulwark.Core.Hosting;
 using Bulwark.Platform.Windows.Hosting;
+using Bulwark.Storage;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -36,6 +37,9 @@ internal static class ServiceHost
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IAppPaths>(
             AppPaths.Create(ProcessRole.Service, builder.Environment.IsDevelopment()));
+        builder.Services.AddBulwarkStorage();
+        // 必须注册在其他 hosted service 之前：迁移完成后才允许使用数据库
+        builder.Services.AddHostedService<DatabaseInitializer>();
         builder.Services.AddHostedService<ServiceLifetimeLogger>();
 
         configure?.Invoke(builder);
