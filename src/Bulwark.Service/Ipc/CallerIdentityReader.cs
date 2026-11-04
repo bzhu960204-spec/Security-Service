@@ -16,7 +16,7 @@ public static class CallerIdentityReader
         // RunAsClient 期间线程以 Identification 级别的客户端令牌运行，读文件会被拒绝：
         // 此时首次加载的程序集会失败，并且失败结果被运行时缓存，之后整个进程都无法再加载它。
         // 所以先在服务自己的身份下把识别身份要走的代码路径执行一遍。
-        WarmUp();
+        _ = WarmUp();
     }
 
     /// <summary>无法识别、匿名或 Guest 时返回 null（失败即关闭）。</summary>
@@ -30,7 +30,7 @@ public static class CallerIdentityReader
         try
         {
             // RunAsClient 内只读取令牌中已有的信息；名称解析等需要访问系统资源的事都在返回之后做
-            pipe.RunAsClient(() => snapshot = ReadCurrentIdentity(requireClientToken: true));
+            pipe.RunAsClient(() => snapshot = ReadCurrentIdentity());
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or SecurityException or Win32Exception or ArgumentException)
         {
@@ -55,15 +55,12 @@ public static class CallerIdentityReader
         };
     }
 
-    internal static IdentitySnapshot? ReadCurrentIdentity(bool requireClientToken)
+    internal static IdentitySnapshot? ReadCurrentIdentity()
     {
         using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
 
-        // 无条件读取，让预热也覆盖这个属性
-        var level = identity.ImpersonationLevel;
-
         // None 表示读到的是进程令牌而不是客户端令牌；Production 中那是 SYSTEM，绝不能当成调用方
-        if (requireClientToken && level == TokenImpersonationLevel.None)
+        if (identity.ImpersonationLevel == TokenImpersonationLevel.None)
         {
             return null;
         }
@@ -91,19 +88,26 @@ public static class CallerIdentityReader
         }
     }
 
-    private static void WarmUp()
+    // 用服务自身令牌的模拟副本走一遍 ReadCurrentIdentity（进程主令牌的 ImpersonationLevel 是 None，会直接返回 null），
+    // 名称解析在模拟结束后进行，与 Read 的顺序一致。拿到快照返回 true；失败只是失去静态构造函数中所说的保护，
+    // 真正的识别仍然是失败即关闭
+    internal static bool WarmUp()
     {
         try
         {
-            var snapshot = ReadCurrentIdentity(requireClientToken: false);
-            if (snapshot is not null)
+            using var self = WindowsIdentity.GetCurrent();
+            var snapshot = WindowsIdentity.RunImpersonated(self.AccessToken, ReadCurrentIdentity);
+            if (snapshot is null)
             {
-                _ = ResolveUserName(snapshot.UserSid);
+                return false;
             }
+
+            _ = ResolveUserName(snapshot.UserSid);
+            return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or SecurityException or ArgumentException or Win32Exception)
         {
-            // 预热失败只是失去上面所说的保护；真正的识别仍然是失败即关闭
+            return false;
         }
     }
 
