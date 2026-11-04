@@ -19,6 +19,10 @@ internal static class ServiceHost
     private const long LogFileSizeLimitBytes = 20 * 1024 * 1024;
     private const int LogRetainedFileCount = 14;
 
+    // ADR-0007 §3 规定的文本格式，文件和控制台共用
+    private const string LogOutputTemplate =
+        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext} {Message:lj} {Properties:j}{NewLine}{Exception}";
+
     public static HostApplicationBuilder CreateBuilder(string[] args, Action<HostApplicationBuilder>? configure = null)
     {
         // 作为服务运行时工作目录是 System32，必须显式指定内容根，才能读到 appsettings.json
@@ -62,6 +66,7 @@ internal static class ServiceHost
             .Enrich.FromLogContext()
             .WriteTo.Async(sink => sink.File(
                 Path.Combine(paths.LogDirectory, "service-.log"),
+                outputTemplate: LogOutputTemplate,
                 rollingInterval: RollingInterval.Day,
                 fileSizeLimitBytes: LogFileSizeLimitBytes,
                 rollOnFileSizeLimit: true,
@@ -70,7 +75,9 @@ internal static class ServiceHost
 
         if (!isWindowsService)
         {
-            loggerConfiguration.WriteTo.Console(formatProvider: CultureInfo.InvariantCulture);
+            loggerConfiguration.WriteTo.Console(
+                outputTemplate: LogOutputTemplate,
+                formatProvider: CultureInfo.InvariantCulture);
         }
 
         if (isWindowsService && !isDevelopment)

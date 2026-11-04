@@ -1,4 +1,5 @@
 using Bulwark.Core;
+using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Hosting;
 
 using Microsoft.Extensions.Hosting;
@@ -25,12 +26,12 @@ internal sealed partial class ServiceLifetimeLogger(
         return Task.CompletedTask;
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Bulwark service {Version} starting in {Environment} mode, data root {DataRoot}")]
+    [LoggerMessage(EventId = LogEventIds.ServiceStarted, Level = LogLevel.Information, Message = "Bulwark service {Version} starting in {Environment} mode, data root {DataRoot}")]
     private partial void LogStarting(string version, string environment, string dataRoot);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Bulwark service stopping")]
+    [LoggerMessage(EventId = LogEventIds.ServiceStopped, Level = LogLevel.Information, Message = "Bulwark service stopping")]
     private partial void LogStopping();
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Bulwark service stopped")]
+    [LoggerMessage(EventId = LogEventIds.ServiceStopped, Level = LogLevel.Information, Message = "Bulwark service stopped")]
     private partial void LogStopped();
 }

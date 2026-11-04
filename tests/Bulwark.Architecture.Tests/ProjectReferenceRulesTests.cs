@@ -32,7 +32,7 @@ public sealed class ProjectReferenceRulesTests
                 continue;
             }
 
-            foreach (var reference in ReadProjectReferences(projectFile).Where(r => !allowed.Contains(r)))
+            foreach (var reference in ReadProjectReferences(XDocument.Load(projectFile)).Where(r => !allowed.Contains(r)))
             {
                 violations.Add($"{project} -> {reference}: not allowed by ADR-0001 §2");
             }
@@ -50,9 +50,27 @@ public sealed class ProjectReferenceRulesTests
         Assert.Contains("Bulwark.Desktop", found);
     }
 
-    private static IEnumerable<string> ReadProjectReferences(string projectFile) =>
-        XDocument.Load(projectFile)
-            .Descendants("ProjectReference")
+    [Fact]
+    public void ReadProjectReferences_MsBuild2003Namespace_StillFindsReferences()
+    {
+        var project = XDocument.Parse(
+            """
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <ItemGroup>
+                <ProjectReference Include="..\Bulwark.Core\Bulwark.Core.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        var references = ReadProjectReferences(project).ToArray();
+
+        Assert.Equal(["Bulwark.Core"], references);
+    }
+
+    private static IEnumerable<string> ReadProjectReferences(XDocument project) =>
+        project
+            .Descendants()
+            .Where(e => e.Name.LocalName == "ProjectReference")
             .Select(e => (string?)e.Attribute("Include"))
             .OfType<string>()
             .Select(include => Path.GetFileNameWithoutExtension(include.Replace('\\', Path.DirectorySeparatorChar)));

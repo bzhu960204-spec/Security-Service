@@ -2,6 +2,9 @@
 rem 本地一键检查：restore -> build -> format -> test。任何一步失败立即以非零退出码退出。
 rem 测试使用公司电脑过滤条件（AGENTS.md §6.3）。T0.5 会在此补充前端检查。
 setlocal
+set DOTNET_CLI_TELEMETRY_OPTOUT=1
+set TESTINGPLATFORM_TELEMETRY_OPTOUT=1
+set DOTNET_NOLOGO=1
 cd /d "%~dp0.."
 
 echo === restore ===

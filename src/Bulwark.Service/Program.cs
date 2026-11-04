@@ -8,9 +8,10 @@ IHost? host = null;
 ILogger? logger = null;
 try
 {
-    host = ServiceHost.CreateBuilder(args).Build();
-    logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bulwark.Service");
-    ProcessErrorLogging.Register(logger);
+    var builtHost = ServiceHost.CreateBuilder(args).Build();
+    host = builtHost;
+    logger = builtHost.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bulwark.Service");
+    ProcessErrorLogging.Register(logger, () => builtHost.Services.GetRequiredService<ILoggerFactory>().Dispose());
 
     await host.RunAsync();
 }
