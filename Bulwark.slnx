@@ -14,6 +14,7 @@
     <Project Path="tests/Bulwark.Core.Tests/Bulwark.Core.Tests.csproj" />
     <Project Path="tests/Bulwark.Platform.Windows.Tests/Bulwark.Platform.Windows.Tests.csproj" />
     <Project Path="tests/Bulwark.Service.Tests/Bulwark.Service.Tests.csproj" />
+    <Project Path="tests/Bulwark.Storage.Tests/Bulwark.Storage.Tests.csproj" />
     <Project Path="tests/Bulwark.Testing/Bulwark.Testing.csproj" />
   </Folder>
 </Solution>
