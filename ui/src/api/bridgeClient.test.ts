@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/errors';
+import { RpcErrorCodes } from './contracts.gen';
+import { BridgeApiClient } from './bridgeClient';
+import type { WebViewLike } from '../types/webview';
+
+type Listener = (event: MessageEvent<unknown>) => void;
+
+class FakeWebView implements WebViewLike {
+  readonly sent: Record<string, unknown>[] = [];
+  private readonly listeners = new Set<Listener>();
+
+  postMessage(message: unknown): void {
+    this.sent.push(message as Record<string, unknown>);
+  }
+
+  addEventListener(_type: 'message', listener: Listener): void {
+    this.listeners.add(listener);
+  }
+
+  removeEventListener(_type: 'message', listener: Listener): void {
+    this.listeners.delete(listener);
+  }
+
+  get listenerCount(): number {
+    return this.listeners.size;
+  }
+
+  receive(data: unknown): void {
+    for (const listener of this.listeners) {
+      listener({ data } as MessageEvent<unknown>);
+    }
+  }
+
+  idOf(index: number): string {
+    return this.sent[index]?.id as string;
+  }
+}
+
+const serverInfo = (version: string) => ({
+  productVersion: version,
+  apiVersion: 1,
+  environment: 'Test',
+  startedAtUtc: '2026-11-04T00:00:00Z',
+  uptimeSeconds: 1,
+});
+
+describe('BridgeApiClient', () => {
+  let webview: FakeWebView;
+  let client: BridgeApiClient;
+
+  beforeEach(() => {
+    webview = new FakeWebView();
+    client = new BridgeApiClient(webview);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sends the mapped method name and resolves the response with the matching id', async () => {
+    const promise = client.getServerInfo();
+
+    expect(webview.sent[0]).toMatchObject({ type: 'request', method: 'user.getServerInfo' });
+    webview.receive({ type: 'response', id: webview.idOf(0), result: serverInfo('1.0') });
+
+    await expect(promise).resolves.toMatchObject({ productVersion: '1.0' });
+  });
+
+  it('maps getShellInfo to shell.getInfo', () => {
+    void client.getShellInfo();
+
+    expect(webview.sent[0]).toMatchObject({ method: 'shell.getInfo' });
+  });
+
+  it('matches out-of-order responses to their own requests', async () => {
+    const first = client.getServerInfo();
+    const second = client.getShellInfo();
+
+    webview.receive({
+      type: 'response',
+      id: webview.idOf(1),
+      result: { desktopVersion: 'd', environment: 'Test', connected: true },
+    });
+    webview.receive({ type: 'response', id: webview.idOf(0), result: serverInfo('first') });
+
+    await expect(second).resolves.toMatchObject({ desktopVersion: 'd' });
+    await expect(first).resolves.toMatchObject({ productVersion: 'first' });
+  });
+
+  it('rejects with ApiError when the response carries an error', async () => {
+    const promise = client.getServerInfo();
+
+    webview.receive({
+      type: 'response',
+      id: webview.idOf(0),
+      error: {
+        code: RpcErrorCodes.ServiceUnavailable,
+        message: '无法连接壁垒服务',
+        correlationId: 'c-1',
+      },
+    });
+
+    const error = await promise.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      code: RpcErrorCodes.ServiceUnavailable,
+      message: '无法连接壁垒服务',
+      correlationId: 'c-1',
+    });
+  });
+
+  it('rejects with a Timeout ApiError after 30 seconds and ignores a late response', async () => {
+    vi.useFakeTimers();
+    const promise = client.getServerInfo();
+    const assertion = expect(promise).rejects.toMatchObject({
+      code: RpcErrorCodes.Timeout,
+      message: '请求超时',
+    });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await assertion;
+
+    expect(() =>
+      webview.receive({ type: 'response', id: webview.idOf(0), result: serverInfo('late') }),
+    ).not.toThrow();
+  });
+
+  it('ignores responses with an unknown id', async () => {
+    const promise = client.getServerInfo();
+
+    webview.receive({ type: 'response', id: 'unknown', result: serverInfo('wrong') });
+    webview.receive({ type: 'response', id: webview.idOf(0), result: serverInfo('right') });
+
+    await expect(promise).resolves.toMatchObject({ productVersion: 'right' });
+  });
+
+  it('notifies listeners of connection.changed until they unsubscribe', () => {
+    const listener = vi.fn();
+    const unsubscribe = client.onConnectionChanged(listener);
+
+    webview.receive({ type: 'event', name: 'connection.changed', payload: { connected: false } });
+    unsubscribe();
+    webview.receive({ type: 'event', name: 'connection.changed', payload: { connected: true } });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(false);
+  });
+
+  it('removes its message listener on dispose', () => {
+    client.dispose();
+
+    expect(webview.listenerCount).toBe(0);
+  });
+});
