@@ -11,6 +11,8 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <Deterministic>true</Deterministic>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- eng\publish.cmd 以 win-x64 发布：还原时始终包含该运行时，锁文件才不会因发布而变化（CI 以 locked-mode 还原） -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
   <PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>

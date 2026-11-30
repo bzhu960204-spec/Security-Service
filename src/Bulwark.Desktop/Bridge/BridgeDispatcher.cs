@@ -43,6 +43,8 @@ public sealed partial class BridgeDispatcher
             ["shell.getInfo"] = _ => Task.FromResult<object?>(_backend.GetShellInfo()),
             ["user.getServerInfo"] = async cancellationToken =>
                 await RequireUserApi().GetServerInfoAsync(cancellationToken).ConfigureAwait(false),
+            ["user.getSafetyStatus"] = async cancellationToken =>
+                await RequireUserApi().GetSafetyStatusAsync(cancellationToken).ConfigureAwait(false),
         };
     }
 

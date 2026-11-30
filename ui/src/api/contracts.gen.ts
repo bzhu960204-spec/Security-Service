@@ -9,6 +9,22 @@ export interface CallerInfo {
   channel: string;
 }
 
+export interface PanicItemResult {
+  description: string;
+  succeeded: boolean;
+  error: string | null;
+}
+
+export interface PanicRequest {
+  reason: string | null;
+}
+
+export interface PanicResult {
+  revertedCount: number;
+  failedCount: number;
+  items: PanicItemResult[];
+}
+
 export const RpcErrorCodes = {
   AccessDenied: -32001,
   NotFound: -32002,
@@ -26,6 +42,21 @@ export const RpcErrorCodes = {
 
 export interface RpcErrorData {
   correlationId: string | null;
+}
+
+export type SafetyCeiling = 'Off' | 'ObserveOnly' | 'Full';
+
+export interface SafetySource {
+  name: string;
+  ceiling: SafetyCeiling | null;
+  detail: string;
+}
+
+export interface SafetyStatus {
+  ceiling: SafetyCeiling;
+  sources: SafetySource[];
+  panicInProgress: boolean;
+  degradedMode: boolean;
 }
 
 export interface ServerInfo {

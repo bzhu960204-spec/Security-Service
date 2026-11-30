@@ -1,5 +1,5 @@
 import type { ApiClient } from './client';
-import type { ServerInfo } from './contracts.gen';
+import type { SafetyStatus, ServerInfo } from './contracts.gen';
 import type { ConnectionState, ShellInfo } from './shell';
 
 const mockDelayMs = 200;
@@ -24,6 +24,24 @@ export class MockApiClient implements ApiClient {
       environment: 'Development',
       startedAtUtc: new Date(this.startedAt).toISOString(),
       uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
+    };
+  }
+
+  async getSafetyStatus(): Promise<SafetyStatus> {
+    await delay();
+    return {
+      ceiling: 'ObserveOnly',
+      sources: [
+        { name: 'Baseline', ceiling: 'ObserveOnly', detail: '默认基线：只记录（模拟数据）' },
+        { name: 'TrustedFile', ceiling: null, detail: '文件不存在' },
+        { name: 'EnvironmentVariable', ceiling: null, detail: '未设置' },
+        { name: 'HostProfile', ceiling: null, detail: '未设置' },
+        { name: 'PanicFlag', ceiling: null, detail: '不存在' },
+        { name: 'RuntimePanic', ceiling: null, detail: '未触发' },
+        { name: 'UntrustedDataRoot', ceiling: null, detail: '受信任' },
+      ],
+      panicInProgress: false,
+      degradedMode: false,
     };
   }
 

@@ -17,6 +17,9 @@ public sealed class RpcTargetRegistrationTests
         public Task<ServerInfo> GetServerInfoAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<SafetyStatus> GetSafetyStatusAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<CallerInfo> WhoAmIAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new CallerInfo
             {

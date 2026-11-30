@@ -21,4 +21,26 @@ public sealed class SourceRulesTests
             violations.Count == 0,
             "Use the injected TimeProvider (AGENTS.md §4.2):" + Environment.NewLine + string.Join(Environment.NewLine, violations));
     }
+
+    [Fact]
+    public void Source_Always_CallsApplyAsyncOnlyFromMutationGate()
+    {
+        var allowed = Path.Combine("src", "Bulwark.Core", "Safety", "MutationGate.cs") + ":";
+        var violations = SourceScanner.FindViolations([".ApplyAsync("])
+            .Where(v => !v.StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        Assert.True(
+            violations.Count == 0,
+            "System mutations must go through IMutationGate (ADR-0004 §3, AGENTS.md §5.1):" + Environment.NewLine + string.Join(Environment.NewLine, violations));
+    }
+
+    [Fact]
+    public void Source_MutationGate_StillContainsTheOnlyApplyAsyncCall()
+    {
+        // 防止上一条测试因为文件改名或扫描失效而“空过”
+        var calls = SourceScanner.FindViolations([".ApplyAsync("]);
+
+        Assert.Single(calls);
+    }
 }

@@ -8,6 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Extensions.Logging" />
+    <PackageReference Include="Serilog.Sinks.Async" />
+    <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="System.CommandLine" />
   </ItemGroup>
 
@@ -15,6 +19,13 @@
     <ProjectReference Include="..\Bulwark.Contracts\Bulwark.Contracts.csproj" />
     <ProjectReference Include="..\Bulwark.Core\Bulwark.Core.csproj" />
     <ProjectReference Include="..\Bulwark.Ipc\Bulwark.Ipc.csproj" />
+    <ProjectReference Include="..\Bulwark.Platform.Windows\Bulwark.Platform.Windows.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Bulwark.Cli.Tests" />
+    <!-- NSubstitute（Castle DynamicProxy）为内部接口 IServerInfoProbe 生成替身 -->
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 
 </Project>

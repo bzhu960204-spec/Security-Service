@@ -21,6 +21,11 @@ public sealed class RpcTargetComposerTests
             .AddSingleton(TimeProvider.System)
             .AddSingleton<ServiceClock>()
             .AddSingleton(environment)
+            // 组合器只构造目标对象，不调用安全相关方法：未初始化的 SafetyRuntime 即可
+            .AddSingleton<Service.Safety.SafetyRuntime>()
+            .AddSingleton(Service.Safety.DataRootStatus.Trusted)
+            .AddSingleton(Substitute.For<Core.Events.IEventStore>())
+            .AddLogging()
             .BuildServiceProvider();
     }
 

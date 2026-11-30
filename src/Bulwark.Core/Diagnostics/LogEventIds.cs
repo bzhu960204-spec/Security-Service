@@ -20,4 +20,13 @@ public static class LogEventIds
 
     /// <summary>不受信任的配置被忽略；数据根目录不受信任（降级模式）。</summary>
     public const int UntrustedConfiguration = 3002;
+
+    /// <summary>是否为本类定义的事件 ID。写入 Windows 事件日志时只有这些值原样输出（白名单），其他一律映射为 0。</summary>
+    public static bool IsDefined(int id) => id is
+        ServiceStarted or
+        ServiceStopped or
+        Fatal or
+        AuthAnomaly or
+        SafetyCeilingLowered or
+        UntrustedConfiguration;
 }

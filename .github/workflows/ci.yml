@@ -40,6 +40,16 @@ jobs:
       - name: Test
         run: dotnet test --solution Bulwark.slnx -c Release --no-build --filter-not-trait "Category=Mutating" --filter-not-trait "Category=VmOnly" --report-xunit-trx --results-directory TestResults
 
+      - name: Contracts check
+        run: dotnet run --project tools/Bulwark.ContractsGen -c Release --no-build -- --check --out ui/src/api/contracts.gen.ts
+
+      # 生成文件不一致时输出生成器的完整结果，便于在无法本地运行生成器的电脑上更新（内容仍完全来自生成器）
+      - name: Print regenerated contracts
+        if: failure()
+        run: |
+          dotnet run --project tools/Bulwark.ContractsGen -c Release --no-build -- --out "$env:RUNNER_TEMP/contracts.gen.ts"
+          Get-Content -Raw "$env:RUNNER_TEMP/contracts.gen.ts"
+
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

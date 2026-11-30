@@ -1,4 +1,5 @@
 using Bulwark.Ipc;
+using Bulwark.Platform.Windows.Services;
 using Bulwark.Service.Hosting;
 
 namespace Bulwark.Service.Tests.Ipc;
@@ -10,6 +11,16 @@ public sealed class ServerIdentityVerifierTests
     [Fact]
     public void ServiceName_Always_MatchesTheServiceHostName() =>
         Assert.Equal(ServiceHost.ServiceName, ServerIdentityVerifier.ServiceName);
+
+    [Fact]
+    public void ServiceName_Always_MatchesTheInstalledServiceName() =>
+        Assert.Equal(BulwarkServiceInfo.ServiceName, ServerIdentityVerifier.ServiceName);
+
+    [Fact]
+    public void ExpectedServiceImagePath_Always_MatchesTheInstallLocation() =>
+        Assert.Equal(
+            Path.Combine(BulwarkServiceInfo.InstallDirectory, BulwarkServiceInfo.ServiceExeName),
+            ServerIdentityVerifier.ExpectedServiceImagePath);
 
     [Fact]
     public void ExpectedServiceImagePath_Always_IsUnderProgramFilesBulwark()

@@ -62,6 +62,24 @@ public sealed class BridgeDispatcherTests
     }
 
     [Fact]
+    public async Task HandleAsync_GetSafetyStatus_ReturnsCeilingAsString()
+    {
+        _userApi.GetSafetyStatusAsync(Arg.Any<CancellationToken>()).Returns(new SafetyStatus
+        {
+            Ceiling = SafetyCeiling.ObserveOnly,
+            Sources = [new SafetySource { Name = "Baseline", Ceiling = SafetyCeiling.ObserveOnly, Detail = "默认基线" }],
+            PanicInProgress = false,
+            DegradedMode = false,
+        });
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.getSafetyStatus"), CancellationToken.None));
+
+        var result = response.GetProperty("result");
+        Assert.Equal("ObserveOnly", result.GetProperty("ceiling").GetString());
+        Assert.Equal("Baseline", result.GetProperty("sources")[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task HandleAsync_ShellGetInfo_ReturnsShellInfoInCamelCase()
     {
         var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("shell.getInfo"), CancellationToken.None));

@@ -11,6 +11,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Bulwark.Architecture.Tests/Bulwark.Architecture.Tests.csproj" />
+    <Project Path="tests/Bulwark.Cli.Tests/Bulwark.Cli.Tests.csproj" />
     <Project Path="tests/Bulwark.ContractsGen.Tests/Bulwark.ContractsGen.Tests.csproj" />
     <Project Path="tests/Bulwark.Core.Tests/Bulwark.Core.Tests.csproj" />
     <Project Path="tests/Bulwark.Desktop.Tests/Bulwark.Desktop.Tests.csproj" />

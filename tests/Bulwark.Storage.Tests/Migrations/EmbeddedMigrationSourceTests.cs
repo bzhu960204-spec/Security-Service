@@ -5,15 +5,19 @@ namespace Bulwark.Storage.Tests.Migrations;
 public sealed class EmbeddedMigrationSourceTests
 {
     [Fact]
-    public void GetMigrations_Always_ReturnsInitMigrationWithScript()
+    public void GetMigrations_Always_ReturnsInitAndMutationsMigrations()
     {
         var migrations = new EmbeddedMigrationSource().GetMigrations();
 
-        var init = Assert.Single(migrations);
-        Assert.Equal(1, init.Version);
+        Assert.Equal([1, 2], migrations.Select(m => m.Version));
+        var init = migrations[0];
         Assert.Equal("init", init.Name);
         Assert.Contains("CREATE TABLE events", init.Sql, StringComparison.Ordinal);
         Assert.DoesNotContain("journal_mode", init.Sql, StringComparison.OrdinalIgnoreCase);
+        var mutations = migrations[1];
+        Assert.Equal("mutations", mutations.Name);
+        Assert.Contains("CREATE TABLE mutations", mutations.Sql, StringComparison.Ordinal);
+        Assert.Contains("CREATE INDEX ix_mutations_status_id ON mutations (status, id);", mutations.Sql, StringComparison.Ordinal);
     }
 
     [Theory]
