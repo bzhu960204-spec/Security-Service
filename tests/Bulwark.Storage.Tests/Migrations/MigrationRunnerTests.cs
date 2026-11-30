@@ -11,7 +11,7 @@ public sealed class MigrationRunnerTests
     private static MigrationRunner CreateRunner(StorageTestContext context, IMigrationSource source) =>
         new(context.Factory, source, context.Paths, context.Time, NullLogger<MigrationRunner>.Instance);
 
-    private static Migration InitMigration() => Assert.Single(new EmbeddedMigrationSource().GetMigrations());
+    private static Migration InitMigration() => new EmbeddedMigrationSource().GetMigrations().Single(m => m.Version == 1);
 
     [Fact]
     public async Task RunAsync_EmptyDatabase_AppliesInitAndEnablesWal()
@@ -22,15 +22,19 @@ public sealed class MigrationRunnerTests
         var result = await runner.RunAsync(Ct);
 
         Assert.Equal(0, result.FromVersion);
-        Assert.Equal(1, result.ToVersion);
-        Assert.Equal([1], result.Applied);
+        Assert.Equal(2, result.ToVersion);
+        Assert.Equal([1, 2], result.Applied);
         Assert.Null(result.BackupPath);
         Assert.Equal(3, await context.ScalarAsync<int>(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('schema_migrations', 'settings', 'events')", Ct));
         Assert.Equal(2, await context.ScalarAsync<int>(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN ('ix_events_occurred_at', 'ix_events_category_occurred_at')", Ct));
+        Assert.Equal(1, await context.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'mutations'", Ct));
+        Assert.Equal(1, await context.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_mutations_status_id'", Ct));
         Assert.Equal("wal", await context.ScalarAsync<string>("PRAGMA journal_mode;", Ct));
-        Assert.Equal(1, await context.ScalarAsync<int>("SELECT COUNT(*) FROM schema_migrations", Ct));
+        Assert.Equal(2, await context.ScalarAsync<int>("SELECT COUNT(*) FROM schema_migrations", Ct));
     }
 
     [Fact]
@@ -43,8 +47,8 @@ public sealed class MigrationRunnerTests
         var second = await runner.RunAsync(Ct);
 
         Assert.Empty(second.Applied);
-        Assert.Equal(1, second.FromVersion);
-        Assert.Equal(1, second.ToVersion);
+        Assert.Equal(2, second.FromVersion);
+        Assert.Equal(2, second.ToVersion);
         Assert.Null(second.BackupPath);
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(context.Paths.DatabasePath)!, "*.bak-v*"));
     }
@@ -89,7 +93,7 @@ public sealed class MigrationRunnerTests
     public async Task RunAsync_PendingMigrationOnExistingDatabase_BacksUpBeforeMigrating()
     {
         using var context = new StorageTestContext();
-        await CreateRunner(context, new EmbeddedMigrationSource()).RunAsync(Ct);
+        await CreateRunner(context, new ListMigrationSource(InitMigration())).RunAsync(Ct);
         var v2 = new Migration(2, "add_t2", "CREATE TABLE t2 (id INTEGER);");
 
         var result = await CreateRunner(context, new ListMigrationSource(InitMigration(), v2)).RunAsync(Ct);
@@ -124,7 +128,7 @@ public sealed class MigrationRunnerTests
     public async Task RunAsync_MigrationScriptFails_RollsBackThatMigration()
     {
         using var context = new StorageTestContext();
-        await CreateRunner(context, new EmbeddedMigrationSource()).RunAsync(Ct);
+        await CreateRunner(context, new ListMigrationSource(InitMigration())).RunAsync(Ct);
         var broken = new Migration(2, "broken", "CREATE TABLE t2 (id INTEGER); THIS IS NOT SQL;");
 
         await Assert.ThrowsAsync<MigrationException>(
