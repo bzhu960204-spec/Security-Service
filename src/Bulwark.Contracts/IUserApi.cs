@@ -27,4 +27,7 @@ public interface IUserApi
 
     /// <summary>立即运行一次合规检查（只读、按需，不受功能模式限制）。30 秒内只能运行一次，否则 RateLimited。</summary>
     Task<ComplianceReportInfo> RunComplianceCheckAsync(CancellationToken cancellationToken);
+
+    /// <summary>最近几次开机的耗时（按需只读查询，ADR-0009 §1.1）。日志不可读 → Available == false，不抛出。</summary>
+    Task<BootPerformanceInfo> GetBootPerformanceAsync(BootPerformanceRequest request, CancellationToken cancellationToken);
 }

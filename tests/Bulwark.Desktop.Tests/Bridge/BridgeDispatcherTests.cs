@@ -349,6 +349,8 @@ public sealed class BridgeDispatcherTests
     [InlineData("user.getEventStats", "{\"from\":null}")]
     [InlineData("user.queryMutations", "{\"beforeId\":1.5}")]
     [InlineData("user.queryMutations", "{\"beforeId\":5,\"category\":\"audit\"}")]
+    [InlineData("user.getBootPerformance", "{\"count\":\"10\"}")]
+    [InlineData("user.getBootPerformance", "{\"count\":10,\"extra\":1}")]
     [InlineData("shell.runAdminCommand", "{}")]
     [InlineData("shell.runAdminCommand", "{\"command\":\"Uninstall\"}")]
     [InlineData("shell.runAdminCommand", "{\"command\":\"Panic\",\"path\":\"C:\\\\\"}")]
@@ -403,6 +405,18 @@ public sealed class BridgeDispatcherTests
             new EventStatsRequest { From = new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero) },
             Arg.Any<CancellationToken>());
         await _userApi.Received(1).QueryMutationsAsync(new MutationQueryRequest { BeforeId = 7, Limit = 30 }, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetBootPerformance_PassesRequestToUserApi()
+    {
+        _userApi.GetBootPerformanceAsync(Arg.Any<BootPerformanceRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new BootPerformanceInfo { Available = false, UnavailableReason = "需要管理员权限", Boots = [] });
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("user.getBootPerformance", "{\"count\":5}"), CancellationToken.None));
+
+        Assert.False(response.GetProperty("result").GetProperty("available").GetBoolean());
+        await _userApi.Received(1).GetBootPerformanceAsync(new BootPerformanceRequest { Count = 5 }, Arg.Any<CancellationToken>());
     }
 
     [Fact]
