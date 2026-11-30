@@ -42,10 +42,10 @@ public sealed class DatabaseStartupTests
         await host.StopAsync(Ct);
         var afterStop = await store.QueryAsync(new EventQuery { Category = EventCategories.System }, Ct);
 
-        var started = Assert.Single(afterStart);
-        Assert.Equal(EventKinds.ServiceStarted, started.Kind);
-        Assert.StartsWith("壁垒服务已启动（版本 ", started.Summary, StringComparison.Ordinal);
-        Assert.Equal([EventKinds.ServiceStopped, EventKinds.ServiceStarted], afterStop.Select(e => e.Kind));
+        // 启动时还会写一条 safety.ceiling（T0.12），位于 service.started 之前
+        Assert.Equal([EventKinds.ServiceStarted, EventKinds.SafetyCeiling], afterStart.Select(e => e.Kind));
+        Assert.StartsWith("壁垒服务已启动（版本 ", afterStart[0].Summary, StringComparison.Ordinal);
+        Assert.Equal([EventKinds.ServiceStopped, EventKinds.ServiceStarted, EventKinds.SafetyCeiling], afterStop.Select(e => e.Kind));
         Assert.True(File.Exists(paths.DatabasePath));
     }
 

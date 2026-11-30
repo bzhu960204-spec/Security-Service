@@ -152,7 +152,8 @@ public sealed class PanicCoordinatorTests : IDisposable
         Assert.Equal(EventCategories.Audit, audit.Category);
         Assert.Equal(EventSeverity.Critical, audit.Severity);
         Assert.Equal("S-1-5-21-500", audit.ActorSid);
-        Assert.Contains("理由", audit.DataJson, StringComparison.Ordinal);
+        using var data = System.Text.Json.JsonDocument.Parse(audit.DataJson ?? "{}");
+        Assert.Equal("理由", data.RootElement.GetProperty("Reason").GetString());
     }
 
     [Fact]

@@ -57,7 +57,7 @@ public sealed class MigrationRunnerTests
     public async Task RunAsync_AppliedScriptWasModified_ThrowsMigrationException()
     {
         using var context = new StorageTestContext();
-        await CreateRunner(context, new EmbeddedMigrationSource()).RunAsync(Ct);
+        await CreateRunner(context, new ListMigrationSource(InitMigration())).RunAsync(Ct);
         var tampered = InitMigration() with { Sql = InitMigration().Sql + "\n-- tampered\n" };
 
         var exception = await Assert.ThrowsAsync<MigrationException>(

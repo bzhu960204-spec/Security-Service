@@ -18,8 +18,9 @@ public sealed class SafetyTrustTests
     // ---------- 普通权限即可运行 ----------
 
     [Fact]
-    public void Inspect_FileOwnedByCurrentUser_IsUntrusted()
+    public void Inspect_FileCreatedByTestProcess_IsUntrusted()
     {
+        // 未提权时所有者是当前用户；已提权（CI）时所有者是 Administrators，但当前用户在 DACL 中有写权限
         using var temp = TempDirectory.Create();
         var file = Path.Combine(temp.Path, "safety.json");
         File.WriteAllText(file, "{}");
@@ -27,7 +28,6 @@ public sealed class SafetyTrustTests
         var result = TrustedPathInspector.Inspect(file, [temp.Path]);
 
         Assert.False(result.IsTrusted);
-        Assert.Contains("所有者", result.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -40,11 +40,14 @@ public sealed class SafetyTrustTests
         Assert.False(result.IsTrusted);
     }
 
-    [Fact]
-    public void InspectSecurity_GenericWriteForUsers_IsUntrusted()
+    [Theory]
+    [InlineData("GW")]
+    [InlineData("GA")]
+    public void InspectSecurity_GenericRightForUsers_IsUntrusted(string genericRight)
     {
-        var security = HardenedFileSecurity();
-        security.AddAccessRule(new FileSystemAccessRule(Users, (FileSystemRights)0x40000000, AccessControlType.Allow));
+        // FileSystemAccessRule 的构造函数不接受通用权限位，用 SDDL 构造与磁盘上相同的原始 ACE
+        var security = new FileSecurity();
+        security.SetSecurityDescriptorSddlForm($"O:BAD:(A;;FA;;;SY)(A;;FA;;;BA)(A;;{genericRight};;;BU)");
 
         Assert.False(TrustedPathInspector.InspectSecurity("safety.json", security).IsTrusted);
     }
