@@ -15,6 +15,8 @@ public static class EventKinds
     public const string AdminRestartFeature = "admin.restartFeature";
     public const string AdminRevertMutation = "admin.revertMutation";
 
+    public const string UserRunComplianceCheck = "user.runComplianceCheck";
+
     public const string DefenderScanStarted = "defender.scan_started";
     public const string DefenderScanCompleted = "defender.scan_completed";
     public const string DefenderThreatDetected = "defender.threat_detected";

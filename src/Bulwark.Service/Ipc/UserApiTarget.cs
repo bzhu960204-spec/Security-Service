@@ -1,17 +1,22 @@
+using System.Text.Json;
+
 using Bulwark.Contracts;
 using Bulwark.Core;
+using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Events;
 using Bulwark.Core.Safety;
+using Bulwark.Service.Compliance;
 using Bulwark.Service.Events;
 using Bulwark.Service.Features;
 using Bulwark.Service.Safety;
 
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Bulwark.Service.Ipc;
 
 /// <summary>用户接口：只读。参数在服务端完整校验（ADR-0006 §6）；不返回 DataJson、ActorSid 和原始异常消息。</summary>
-internal sealed class UserApiTarget(
+internal sealed partial class UserApiTarget(
     CallerContext caller,
     IHostEnvironment environment,
     ServiceClock clock,
@@ -21,7 +26,10 @@ internal sealed class UserApiTarget(
     FeatureSupervisor supervisor,
     IEventStore events,
     IMutationStore mutations,
-    TimeProvider timeProvider) : IUserApi
+    ComplianceService compliance,
+    ICorrelationContext correlation,
+    TimeProvider timeProvider,
+    ILogger<UserApiTarget> logger) : IUserApi
 {
     public Task<ServerInfo> GetServerInfoAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new ServerInfo
@@ -140,6 +148,52 @@ internal sealed class UserApiTarget(
             NextBeforeId = loaded.Count > request.Limit ? items[^1].Id : null,
         };
     }
+
+    public Task<ComplianceReportInfo?> GetComplianceReportAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(compliance.Latest is { } report ? ComplianceContractMapper.ToContract(report) : null);
+
+    // 只读的按需操作，不属于 ADR-0009 §6 的 Operate 例外；查询较重，因此限频并写审计事件（T1.20 §3）
+    public async Task<ComplianceReportInfo> RunComplianceCheckAsync(CancellationToken cancellationToken)
+    {
+        if (!compliance.TryBeginOnDemand())
+        {
+            throw RpcErrors.RateLimited();
+        }
+
+        await AuditRunComplianceCheckAsync();
+        var report = await compliance.RunAsync("user", cancellationToken);
+        return ComplianceContractMapper.ToContract(report);
+    }
+
+    private async Task AuditRunComplianceCheckAsync()
+    {
+        try
+        {
+            await events.AppendAsync(
+            [
+                new SecurityEvent
+                {
+                    OccurredAt = timeProvider.GetUtcNow(),
+                    Category = EventCategories.Audit,
+                    Kind = EventKinds.UserRunComplianceCheck,
+                    Severity = EventSeverity.Info,
+                    Feature = ComplianceFeatures.Check.Id,
+                    Outcome = EventOutcome.Observed,
+                    Summary = $"用户 {caller.UserName} 运行了合规检查",
+                    DataJson = JsonSerializer.Serialize(new { caller.UserName, caller.ProcessId }),
+                    CorrelationId = correlation.CurrentCorrelationId,
+                    ActorSid = caller.UserSid,
+                },
+            ], CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            LogAuditFailed(ex, EventKinds.UserRunComplianceCheck);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to write the {Kind} audit event")]
+    private partial void LogAuditFailed(Exception exception, string kind);
 
     // 超出范围不静默截断（M1 全局约定）
     private static void ValidateLimit(int limit, int max)

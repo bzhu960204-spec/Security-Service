@@ -44,9 +44,8 @@ public sealed class ServiceHostTests
         Assert.Contains($"Bulwark service {ProductInfo.Version} starting in Development mode", content, StringComparison.Ordinal);
         Assert.Contains("Bulwark service stopped", content, StringComparison.Ordinal);
         Assert.Contains("[INF] Bulwark.Service.Hosting.ServiceLifetimeLogger", content, StringComparison.Ordinal);
-        // M0 没有任何功能：功能宿主启动，但不启动任何运行体（T1.18 验收）
-        Assert.Contains("FeatureSupervisor started: 0 feature(s), 0 with a runner", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("Starting feature", content, StringComparison.Ordinal);
+        // 功能宿主启动；compliance.check（T1.20）是唯一登记的功能
+        Assert.Contains("FeatureSupervisor started: 1 feature(s), 1 with a runner", content, StringComparison.Ordinal);
     }
 
     [Fact]
