@@ -40,7 +40,19 @@ internal static class DefenderContractMapper
         StartedAt = state.StartedAt,
     };
 
+    // 用户管道：不含资源（文件路径、URL），见 ADR-0009 §6
     public static DefenderThreatInfo ToContract(DefenderThreat threat) => new()
+    {
+        ThreatId = threat.ThreatId,
+        ThreatName = threat.ThreatName,
+        SeverityId = threat.SeverityId,
+        DetectedAt = threat.DetectedAt,
+        ActionTaken = threat.ActionTaken,
+        IsActive = threat.IsActive,
+    };
+
+    // 管理员管道：完整记录
+    public static DefenderThreatDetailInfo ToDetailContract(DefenderThreat threat) => new()
     {
         ThreatId = threat.ThreatId,
         ThreatName = threat.ThreatName,

@@ -10,7 +10,7 @@ namespace Bulwark.Cli.Defender;
 
 /// <summary>
 /// bulwark-cli defender status [--json] [--dev]、defender scan --quick | --full [--dev]、defender update [--dev]（用户管道，不需要提权）；
-/// defender scan --custom &lt;目录&gt; [--dev]（需要提权）。
+/// defender scan --custom &lt;目录&gt; [--dev]、defender threats [--json] [--dev]（需要提权）。
 /// 结果：Applied / Simulated → 0；Skipped、Failed → 1；服务端拒绝（Conflict、RateLimited 等）→ 1 并打印服务端消息。
 /// </summary>
 internal static class DefenderCommand
@@ -19,6 +19,7 @@ internal static class DefenderCommand
     internal const string ScanStartedText = "已开始扫描，可用 defender status 查看进度。";
     internal const string UpdateStartedText = "已开始更新病毒库，可用 defender status 查看进度。";
     internal const string SkippedText = "壁垒已完全禁用，未执行。";
+    internal const string NoThreatsText = "没有威胁记录。";
 
     public static Command Create(Func<bool, AdminCommandContext> createContext)
     {
@@ -44,8 +45,47 @@ internal static class DefenderCommand
         var update = new Command("update", "更新 Defender 病毒库") { updateDev };
         update.SetAction((parseResult, cancellationToken) => UpdateAsync(createContext(parseResult.GetValue(updateDev)), cancellationToken));
 
-        return new Command("defender", "Microsoft Defender 状态与操作") { status, scan, update };
+        var threatsJson = new Option<bool>("--json") { Description = "以 JSON 输出" };
+        var threatsDev = DevOption();
+        var threats = new Command("threats", "列出 Defender 威胁记录及受影响的文件（需要管理员权限）") { threatsJson, threatsDev };
+        threats.SetAction((parseResult, cancellationToken) =>
+            ThreatsAsync(parseResult.GetValue(threatsJson), createContext(parseResult.GetValue(threatsDev)), cancellationToken));
+
+        return new Command("defender", "Microsoft Defender 状态与操作") { status, scan, update, threats };
     }
+
+    /// <summary>完整威胁记录含其他用户目录中的文件路径，只能经管理员管道读取（ADR-0009 §6）。</summary>
+    internal static Task<int> ThreatsAsync(bool asJson, AdminCommandContext context, CancellationToken cancellationToken) =>
+        AdminCommandRunner.RunAsync(
+            context,
+            async (admin, token) =>
+            {
+                var threats = await admin.GetDefenderThreatDetailsAsync(token);
+                if (asJson)
+                {
+                    await context.Output.WriteLineAsync(JsonSerializer.Serialize(threats, BulwarkJson.Options));
+                    return ExitCodes.Success;
+                }
+
+                if (threats.Count == 0)
+                {
+                    await context.Output.WriteLineAsync(NoThreatsText);
+                    return ExitCodes.Success;
+                }
+
+                foreach (var threat in threats)
+                {
+                    await context.Output.WriteLineAsync(
+                        $"{Time(threat.DetectedAt)}  {threat.ThreatName}  {threat.ActionTaken ?? "状态未知"}{(threat.IsActive ? "（仍处于活动状态）" : string.Empty)}");
+                    foreach (var resource in threat.Resources)
+                    {
+                        await context.Output.WriteLineAsync($"    {resource}");
+                    }
+                }
+
+                return ExitCodes.Success;
+            },
+            cancellationToken);
 
     internal static Task<int> StatusAsync(bool asJson, AdminCommandContext context, CancellationToken cancellationToken) =>
         AdminCommandRunner.RunUserAsync(

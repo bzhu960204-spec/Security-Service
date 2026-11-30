@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MutationQueryRequest } from '../../api/contracts.gen';
+import type { DesktopPreferences } from '../../api/shell';
 
-const mock = vi.hoisted(() => ({ runAdminCommand: vi.fn() }));
+const mock = vi.hoisted(() => ({ runAdminCommand: vi.fn(), setPreferences: vi.fn() }));
 
 vi.mock('../../api', async () => {
   const { MockApiClient } = await import('../../api/mockClient');
@@ -13,6 +14,8 @@ vi.mock('../../api', async () => {
       getSafetyStatus: () => client.getSafetyStatus(),
       getFeatures: () => client.getFeatures(),
       queryMutations: (request: MutationQueryRequest) => client.queryMutations(request),
+      getPreferences: () => client.getPreferences(),
+      setPreferences: (preferences: DesktopPreferences) => mock.setPreferences(preferences),
       runAdminCommand: (request: unknown) => mock.runAdminCommand(request),
     },
   };
@@ -53,12 +56,25 @@ function rowContaining(rows: HTMLElement[], text: string): HTMLElement {
 
 afterEach(() => {
   mock.runAdminCommand.mockReset();
+  mock.setPreferences.mockReset();
 });
 
 // 渲染多张 Ant Design 表格在 jsdom 中较慢
 const slow = { timeout: 30_000 };
 
 describe('SettingsPage', () => {
+  it('turns off system notifications through shell.setPreferences', slow, async () => {
+    mock.setPreferences.mockResolvedValue({ notificationsEnabled: false });
+    renderPage();
+
+    const toggle = await screen.findByRole('switch', { name: '安全事件系统通知' });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(mock.setPreferences).toHaveBeenCalledTimes(1));
+    expect(mock.setPreferences.mock.calls[0]?.[0]).toEqual({ notificationsEnabled: false });
+    await waitFor(() => expect(toggle).not.toBeChecked());
+  });
   it('lists all seven safety sources with Chinese names', slow, async () => {
     renderPage();
 

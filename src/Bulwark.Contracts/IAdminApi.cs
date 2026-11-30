@@ -26,4 +26,7 @@ public interface IAdminApi
     /// 扫描进行中 → Conflict。
     /// </summary>
     Task<MutationResult> StartDefenderCustomScanAsync(CustomScanRequest request, CancellationToken cancellationToken);
+
+    /// <summary>完整的 Defender 威胁记录（含受影响的资源），按检测时间倒序，最多 200 条（ADR-0009 §6）。写审计事件。</summary>
+    Task<IReadOnlyList<DefenderThreatDetailInfo>> GetDefenderThreatDetailsAsync(CancellationToken cancellationToken);
 }

@@ -28,6 +28,7 @@ public sealed class DefenderApiTests : IDisposable
 {
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 30, 8, 0, 0, TimeSpan.Zero));
     private readonly FakeOperationRunner _runner = new();
+    private readonly IDefenderClient _client = Substitute.For<IDefenderClient>();
     private readonly RecordingEventStore _events = new();
     private readonly IFeatureModeProvider _modes = Substitute.For<IFeatureModeProvider>();
     private readonly IMutationStore _mutations = Substitute.For<IMutationStore>();
@@ -44,7 +45,7 @@ public sealed class DefenderApiTests : IDisposable
         _correlation.CurrentCorrelationId.Returns("corr-1");
         _gate = new MutationGate(_modes, _mutations, _events, [], _time, NullLogger<MutationGate>.Instance);
         _api = new DefenderApi(
-            Substitute.For<IDefenderClient>(),
+            _client,
             _runner,
             _gate,
             _directories,
@@ -223,5 +224,66 @@ public sealed class DefenderApiTests : IDisposable
 
         Assert.Equal(RpcErrorCodes.InvalidArgument, ex.ErrorCode);
         Assert.Empty(_runner.Started);
+    }
+
+    private static DefenderThreat ThreatWithResources() => new()
+    {
+        ThreatId = 2147519003,
+        ThreatName = "Virus:DOS/EICAR_Test_File",
+        SeverityId = 5,
+        DetectedAt = new DateTimeOffset(2026, 11, 30, 8, 0, 0, TimeSpan.Zero),
+        ActionTaken = "已隔离",
+        Resources = [@"file:_C:\Users\alice\Documents\secret\eicar.com", "webfile:_http://example.invalid/x"],
+        IsActive = false,
+    };
+
+    [Fact]
+    public async Task GetThreats_UserPipe_SerializedResponseContainsNoResourcesOrPaths()
+    {
+        _client.GetThreatsAsync(Arg.Any<CancellationToken>()).Returns([ThreatWithResources()]);
+
+        var threats = await _api.GetThreatsAsync(Ct);
+
+        var json = JsonSerializer.Serialize(threats, BulwarkJson.Options);
+        Assert.Contains("Virus:DOS/EICAR_Test_File", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("resources", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("alice", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("eicar.com", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("example.invalid", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(Audits);
+    }
+
+    [Fact]
+    public async Task GetThreatDetails_Admin_ReturnsResourcesAndWritesAudit()
+    {
+        _client.GetThreatsAsync(Arg.Any<CancellationToken>()).Returns([ThreatWithResources()]);
+        var admin = TestCallers.Create(PipeChannel.Admin, elevated: true);
+
+        var threats = await _api.GetThreatDetailsAsync(admin, Ct);
+
+        var threat = Assert.Single(threats);
+        Assert.Equal([@"file:_C:\Users\alice\Documents\secret\eicar.com", "webfile:_http://example.invalid/x"], threat.Resources);
+        var audit = Assert.Single(Audits);
+        Assert.Equal(EventKinds.AdminGetDefenderThreatDetails, audit.Kind);
+        Assert.Equal(admin.UserSid, audit.ActorSid);
+        Assert.Equal("corr-1", audit.CorrelationId);
+        Assert.Contains("\"Result\":\"Succeeded\"", audit.DataJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("alice", audit.Summary, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task StartCustomScan_AuditSummaryVisibleToUsers_DoesNotContainPath()
+    {
+        var admin = TestCallers.Create(PipeChannel.Admin, elevated: true);
+
+        await _api.StartCustomScanAsync(admin, @"D:\Private\Alice", Ct);
+
+        // 摘要与主题会经用户管道的 QueryEvents 返回；路径只在 DataJson 中（用户管道不返回 DataJson）
+        Assert.All(_events.Batches.SelectMany(b => b), e =>
+        {
+            Assert.DoesNotContain("Alice", e.Summary, StringComparison.Ordinal);
+            Assert.DoesNotContain("Alice", e.Subject ?? string.Empty, StringComparison.Ordinal);
+        });
+        Assert.Contains(@"D:\\Private\\Alice", Assert.Single(Audits).DataJson, StringComparison.Ordinal);
     }
 }

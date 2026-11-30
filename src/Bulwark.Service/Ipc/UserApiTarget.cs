@@ -5,6 +5,7 @@ using Bulwark.Core;
 using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Events;
 using Bulwark.Core.Safety;
+using Bulwark.Service.Autostart;
 using Bulwark.Service.Compliance;
 using Bulwark.Service.Defender;
 using Bulwark.Service.Events;
@@ -32,6 +33,7 @@ internal sealed partial class UserApiTarget(
     IMutationStore mutations,
     ComplianceService compliance,
     DefenderApi defender,
+    AutostartQueryService autostart,
     ICorrelationContext correlation,
     TimeProvider timeProvider,
     ILogger<UserApiTarget> logger) : IUserApi
@@ -188,6 +190,12 @@ internal sealed partial class UserApiTarget(
 
     public Task<MutationResult> UpdateDefenderSignaturesAsync(CancellationToken cancellationToken) =>
         defender.UpdateSignaturesAsync(caller, cancellationToken);
+
+    public async Task<AutostartListInfo> GetAutostartEntriesAsync(CancellationToken cancellationToken)
+    {
+        var snapshot = await autostart.GetAsync(cancellationToken);
+        return AutostartContractMapper.ToContract(snapshot, AccountNames.Resolve);
+    }
 
     private async Task AuditRunComplianceCheckAsync()
     {

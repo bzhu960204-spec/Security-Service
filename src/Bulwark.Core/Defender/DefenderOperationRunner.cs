@@ -195,7 +195,8 @@ public sealed partial class DefenderOperationRunner : IDefenderOperationRunner
 
     private void Publish(DefenderOperationState state, string? customPath, string correlationId, bool completed, bool succeeded)
     {
-        var subject = Subject(state.Operation, customPath);
+        // 主题与摘要对用户管道可见，不含路径；自定义扫描的路径只写入 DataJson（用户管道不返回 DataJson）
+        var subject = Subject(state.Operation);
         var published = _events.TryPublish(new SecurityEvent
         {
             OccurredAt = _time.GetUtcNow(),
@@ -206,7 +207,7 @@ public sealed partial class DefenderOperationRunner : IDefenderOperationRunner
             Outcome = succeeded ? EventOutcome.Allowed : EventOutcome.Failed,
             Subject = subject,
             Summary = Summary(state.Operation, completed, succeeded),
-            DataJson = JsonSerializer.Serialize(new { scanType = state.Operation.ToString(), trigger = state.Trigger }),
+            DataJson = JsonSerializer.Serialize(new { scanType = state.Operation.ToString(), trigger = state.Trigger, path = customPath }),
             CorrelationId = correlationId,
         });
         if (!published)
@@ -236,11 +237,11 @@ public sealed partial class DefenderOperationRunner : IDefenderOperationRunner
         }
     }
 
-    internal static string Subject(DefenderOperation operation, string? customPath) => operation switch
+    internal static string Subject(DefenderOperation operation) => operation switch
     {
         DefenderOperation.QuickScan => "快速扫描",
         DefenderOperation.FullScan => "全盘扫描",
-        DefenderOperation.CustomScan => customPath ?? "自定义扫描",
+        DefenderOperation.CustomScan => "自定义扫描",
         _ => SignatureUpdateSubject,
     };
 

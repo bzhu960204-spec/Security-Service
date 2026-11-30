@@ -18,6 +18,7 @@ vi.mock('../api', () => ({
       }),
     runAdminCommand: (request: unknown) => mock.runAdminCommand(request),
     onServerNotification: () => () => undefined,
+    onNavigate: () => () => undefined,
   },
 }));
 

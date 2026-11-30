@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Bulwark.Contracts;
 using Bulwark.Core.Defender;
 using Bulwark.Core.Events;
@@ -70,6 +72,10 @@ public sealed class DefenderRpcTests
         var threat = Assert.Single(threats);
         Assert.Equal(42, threat.ThreatId);
         Assert.Equal("已隔离", threat.ActionTaken);
-        Assert.Equal([@"file:_C:\Users\test\eicar.com"], threat.Resources);
+        // 用户管道上不含资源（文件路径），ADR-0009 §6
+        var json = JsonSerializer.Serialize(threats, BulwarkJson.Options);
+        Assert.DoesNotContain("resources", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("eicar.com", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(@"C:\\", json, StringComparison.OrdinalIgnoreCase);
     }
 }

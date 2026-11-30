@@ -18,6 +18,38 @@ export interface AdminCommandResult {
   exitCode: number;
 }
 
+export interface AutostartEntryInfo {
+  key: string;
+  kind: AutostartKindValue;
+  scope: AutostartScopeValue;
+  userName: string | null;
+  location: string;
+  name: string;
+  command: string;
+  imagePath: string | null;
+  enabled: boolean;
+  signatureStatus: SignatureStatusValue;
+  publisher: string | null;
+  isMicrosoft: boolean;
+  detail: string | null;
+}
+
+export type AutostartKindValue = 'RegistryRun' | 'RegistryRunOnce' | 'PolicyRun' | 'StartupFolder' | 'Service' | 'Driver' | 'ScheduledTask' | 'Winlogon' | 'ImageHijack' | 'AppInitDlls';
+
+export interface AutostartListInfo {
+  collectedAt: string;
+  entries: AutostartEntryInfo[];
+  errors: AutostartSourceErrorInfo[];
+}
+
+export type AutostartScopeValue = 'Machine' | 'User';
+
+export interface AutostartSourceErrorInfo {
+  kind: AutostartKindValue;
+  userName: string | null;
+  reason: string;
+}
+
 export interface CallerInfo {
   userName: string;
   userSid: string;
@@ -266,3 +298,4 @@ export interface SetFeatureModeRequest {
 export interface StartDefenderScanRequest {
   kind: DefenderScanKind;
 }
+export type SignatureStatusValue = 'Signed' | 'Unsigned' | 'Invalid' | 'FileNotFound' | 'Unknown';

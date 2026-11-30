@@ -1,9 +1,12 @@
+using System.IO;
 using System.Text;
 using System.Text.Json;
 
 using Bulwark.Contracts;
 using Bulwark.Desktop.Bridge;
+using Bulwark.Desktop.Notifications;
 using Bulwark.Ipc;
+using Bulwark.Testing;
 
 using Microsoft.Extensions.Logging;
 
@@ -201,7 +204,8 @@ public sealed class BridgeDispatcherTests
     [InlineData("admin.panic")]
     [InlineData("user.unknown")]
     [InlineData("user.whoAmI")]
-    [InlineData("user.runComplianceCheck")]
+    [InlineData("admin.remediateCompliance")]
+    [InlineData("user.runComplianceCheck ")]
     [InlineData("user.getServerInfo ")]
     [InlineData("USER.GETSERVERINFO")]
     [InlineData("shell.runadmincommand")]
@@ -325,16 +329,89 @@ public sealed class BridgeDispatcherTests
     [InlineData("user.getFeatures", "1")]
     [InlineData("shell.getInfo", "\"x\"")]
     [InlineData("shell.getInfo", "true")]
+    [InlineData("user.getComplianceReport", "{\"x\":1}")]
+    [InlineData("user.getComplianceReport", "[]")]
+    [InlineData("user.runComplianceCheck", "{\"checkId\":\"defender.realtime\"}")]
+    [InlineData("user.runComplianceCheck", "1")]
     public async Task HandleAsync_NoParamsMethodWithNonEmptyParams_ReturnsInvalidArgument(string method, string paramsJson)
     {
         var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams(method, paramsJson), CancellationToken.None));
 
         Assert.Equal(RpcErrorCodes.InvalidArgument, ErrorCode(response));
         Assert.Equal("req-1", response.GetProperty("id").GetString());
-        await _userApi.DidNotReceive().GetServerInfoAsync(Arg.Any<CancellationToken>());
-        await _userApi.DidNotReceive().GetSafetyStatusAsync(Arg.Any<CancellationToken>());
-        await _userApi.DidNotReceive().GetFeaturesAsync(Arg.Any<CancellationToken>());
+        Assert.Empty(_userApi.ReceivedCalls());
         _backend.DidNotReceive().GetShellInfo();
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetComplianceReport_ForwardsToUserApiAndReturnsEnumsAsStrings()
+    {
+        _userApi.GetComplianceReportAsync(Arg.Any<CancellationToken>()).Returns(new ComplianceReportInfo
+        {
+            CollectedAt = new DateTimeOffset(2026, 11, 30, 1, 0, 0, TimeSpan.Zero),
+            Overall = ComplianceStatusValue.Fail,
+            Checks =
+            [
+                new ComplianceCheckInfo
+                {
+                    Id = "firewall.profiles",
+                    Title = "防火墙（域 / 专用 / 公用）",
+                    Category = ComplianceCategoryValue.Firewall,
+                    Severity = ComplianceSeverityValue.High,
+                    Status = ComplianceStatusValue.Fail,
+                    Detail = "公用配置文件已关闭",
+                    Recommendation = "开启全部防火墙配置文件",
+                    RemediationId = "firewall.enable-profiles",
+                },
+            ],
+        });
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.getComplianceReport"), CancellationToken.None));
+
+        var result = response.GetProperty("result");
+        Assert.Equal("Fail", result.GetProperty("overall").GetString());
+        Assert.Equal("Firewall", result.GetProperty("checks")[0].GetProperty("category").GetString());
+        Assert.Equal("firewall.enable-profiles", result.GetProperty("checks")[0].GetProperty("remediationId").GetString());
+        await _userApi.Received(1).GetComplianceReportAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetComplianceReportNeverRun_ReturnsNullResult()
+    {
+        _userApi.GetComplianceReportAsync(Arg.Any<CancellationToken>()).Returns((ComplianceReportInfo?)null);
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.getComplianceReport"), CancellationToken.None));
+
+        Assert.Equal(JsonValueKind.Null, response.GetProperty("result").ValueKind);
+        Assert.False(response.TryGetProperty("error", out _));
+    }
+
+    [Fact]
+    public async Task HandleAsync_RunComplianceCheck_ForwardsToUserApi()
+    {
+        _userApi.RunComplianceCheckAsync(Arg.Any<CancellationToken>()).Returns(new ComplianceReportInfo
+        {
+            CollectedAt = new DateTimeOffset(2026, 11, 30, 1, 0, 0, TimeSpan.Zero),
+            Overall = ComplianceStatusValue.Pass,
+            Checks = [],
+        });
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.runComplianceCheck"), CancellationToken.None));
+
+        Assert.Equal("Pass", response.GetProperty("result").GetProperty("overall").GetString());
+        await _userApi.Received(1).RunComplianceCheckAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_RunComplianceCheckRateLimited_ReturnsServerMessage()
+    {
+        _userApi.RunComplianceCheckAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new BulwarkRpcException(RpcErrorCodes.RateLimited, "检查过于频繁，请稍后再试"));
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.runComplianceCheck"), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.RateLimited, ErrorCode(response));
+        Assert.Equal("检查过于频繁，请稍后再试", response.GetProperty("error").GetProperty("message").GetString());
     }
 
     [Theory]
@@ -476,6 +553,75 @@ public sealed class BridgeDispatcherTests
         Assert.Equal("SafetyChanged", withoutSeverity.GetProperty("payload").GetProperty("topic").GetString());
         Assert.Equal(JsonValueKind.Null, withoutSeverity.GetProperty("payload").GetProperty("maxSeverity").ValueKind);
         Assert.Equal(2, withSeverity.GetProperty("payload").EnumerateObject().Count());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("{\"notificationsEnabled\":true,\"extra\":1}")]
+    [InlineData("{\"notificationsEnabled\":\"yes\"}")]
+    [InlineData("{\"notificationsEnabled\":null}")]
+    public async Task HandleAsync_SetPreferencesWithInvalidParams_ReturnsInvalidArgumentWithoutCallingBackend(string? paramsJson)
+    {
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("shell.setPreferences", paramsJson), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.InvalidArgument, ErrorCode(response));
+        await _backend.DidNotReceive().SetPreferencesAsync(Arg.Any<DesktopPreferences>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetPreferencesWithParams_ReturnsInvalidArgument()
+    {
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("shell.getPreferences", "{\"notificationsEnabled\":true}"), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.InvalidArgument, ErrorCode(response));
+        await _backend.DidNotReceive().GetPreferencesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_SetPreferencesThenGetPreferences_ReadsBackWrittenValueWithoutService()
+    {
+        using var temp = TempDirectory.Create();
+        using var store = new DesktopPreferencesStore(Path.Combine(temp.Path, "desktop.json"), new ListLogger<DesktopPreferencesStore>());
+        _backend.UserApi.Returns((IUserApi?)null);
+        _backend.GetPreferencesAsync(Arg.Any<CancellationToken>()).Returns(call => store.GetAsync(call.Arg<CancellationToken>()));
+        _backend.SetPreferencesAsync(Arg.Any<DesktopPreferences>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await store.SetAsync(call.Arg<DesktopPreferences>(), call.Arg<CancellationToken>());
+            return await store.GetAsync(call.Arg<CancellationToken>());
+        });
+        var dispatcher = CreateDispatcher();
+
+        var before = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("shell.getPreferences", null), CancellationToken.None));
+        var set = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("shell.setPreferences", "{\"notificationsEnabled\":false}"), CancellationToken.None));
+        var after = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("shell.getPreferences", "{}"), CancellationToken.None));
+
+        Assert.True(before.GetProperty("result").GetProperty("notificationsEnabled").GetBoolean());
+        Assert.False(set.GetProperty("result").GetProperty("notificationsEnabled").GetBoolean());
+        Assert.False(after.GetProperty("result").GetProperty("notificationsEnabled").GetBoolean());
+        Assert.Single(after.GetProperty("result").EnumerateObject());
+    }
+
+    [Fact]
+    public void CreateNavigateEvent_InAppRoute_ProducesShellNavigateEvent()
+    {
+        var message = Parse(CreateDispatcher().CreateNavigateEvent("/events"));
+
+        Assert.Equal("event", message.GetProperty("type").GetString());
+        Assert.Equal("shell.navigate", message.GetProperty("name").GetString());
+        Assert.Equal("/events", message.GetProperty("payload").GetProperty("path").GetString());
+    }
+
+    [Theory]
+    [InlineData("events")]
+    [InlineData("https://evil.example/")]
+    [InlineData("//evil.example")]
+    [InlineData("/\\evil.example")]
+    [InlineData("")]
+    public void CreateNavigateEvent_NotAnInAppRoute_Throws(string path)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => CreateDispatcher().CreateNavigateEvent(path));
     }
 
     // 用 ASCII 填充把请求补到恰好 targetBytes 个 UTF-8 字节

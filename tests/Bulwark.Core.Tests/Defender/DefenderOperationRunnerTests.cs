@@ -158,6 +158,26 @@ public sealed class DefenderOperationRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_CustomScan_PathOnlyInDataJsonNotInSubjectOrSummary()
+    {
+        var runner = CreateRunner();
+
+        runner.Start(DefenderOperation.CustomScan, @"D:\Private\Alice", "user");
+        await runner.WhenIdleAsync().WaitAsync(Ct);
+
+        Assert.Equal(2, _events.Events.Count);
+        Assert.All(_events.Events, e =>
+        {
+            Assert.Equal("自定义扫描", e.Subject);
+            Assert.DoesNotContain("Alice", e.Summary, StringComparison.Ordinal);
+            Assert.Contains(@"D:\\Private\\Alice", e.DataJson, StringComparison.Ordinal);
+        });
+        var mutation = new DefenderScanMutation(DefenderScanKind.Custom, @"D:\Private\Alice", runner);
+        Assert.DoesNotContain("Alice", mutation.Subject, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alice", mutation.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Start_CustomScanWithoutPathOrOtherScanWithPath_Throws()
     {
         var runner = CreateRunner();

@@ -31,7 +31,10 @@ public interface IUserApi
     /// <summary>Defender 防护状态与壁垒发起的、正在进行的操作（只读、按需）。</summary>
     Task<DefenderStatusInfo> GetDefenderStatusAsync(CancellationToken cancellationToken);
 
-    /// <summary>Defender 威胁记录，按检测时间倒序，最多 200 条（只读、按需）。</summary>
+    /// <summary>
+    /// Defender 威胁记录，按检测时间倒序，最多 200 条（只读、按需）。
+    /// 不含受影响的文件路径等资源：它们可能位于其他用户的私有目录中（ADR-0009 §6）。
+    /// </summary>
     Task<IReadOnlyList<DefenderThreatInfo>> GetDefenderThreatsAsync(CancellationToken cancellationToken);
 
     /// <summary>
@@ -45,4 +48,9 @@ public interface IUserApi
     /// 更新进行中 → Conflict；距上一次被接受的更新请求不足 5 分钟 → RateLimited。写审计事件。
     /// </summary>
     Task<MutationResult> UpdateDefenderSignaturesAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// 整台机器（包括其他已登录用户）的自启动项及签名（ADR-0011 §1–§3）。按需只读，不受功能模式限制；
+    /// 结果缓存 30 秒（ADR-0009 §1.1）。
+    /// </summary>
+    Task<AutostartListInfo> GetAutostartEntriesAsync(CancellationToken cancellationToken);
 }

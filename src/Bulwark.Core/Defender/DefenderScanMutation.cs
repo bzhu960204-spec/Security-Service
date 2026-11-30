@@ -41,14 +41,14 @@ public sealed class DefenderScanMutation : ISystemMutation
     {
         DefenderScanKind.Quick => "快速扫描",
         DefenderScanKind.Full => "全盘扫描",
-        _ => _customPath ?? "自定义扫描",
+        _ => "自定义扫描",
     };
 
     public string Description => _kind switch
     {
         DefenderScanKind.Quick => "启动 Defender 快速扫描",
         DefenderScanKind.Full => "启动 Defender 全盘扫描",
-        _ => $"启动 Defender 自定义扫描：{_customPath}",
+        _ => "启动 Defender 自定义扫描",
     };
 
     public Task<UndoRecord?> CaptureUndoAsync(CancellationToken cancellationToken) => Task.FromResult<UndoRecord?>(null);

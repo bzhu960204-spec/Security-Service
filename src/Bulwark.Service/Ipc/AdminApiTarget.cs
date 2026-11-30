@@ -195,6 +195,10 @@ internal sealed partial class AdminApiTarget(
         return defender.StartCustomScanAsync(Caller.Context, request.Path, cancellationToken);
     }
 
+    // 完整威胁记录（含资源路径）只在管理员管道提供；审计（admin.getDefenderThreatDetails）在 DefenderApi 中
+    public Task<IReadOnlyList<DefenderThreatDetailInfo>> GetDefenderThreatDetailsAsync(CancellationToken cancellationToken) =>
+        defender.GetThreatDetailsAsync(Caller.Context, cancellationToken);
+
     private (FeatureId Id, FeatureDescriptor Descriptor) RequireRegisteredFeature(string? value)
     {
         if (string.IsNullOrEmpty(value) || value.Length > MaxFeatureIdLength)

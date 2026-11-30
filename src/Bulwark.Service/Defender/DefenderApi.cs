@@ -55,10 +55,34 @@ internal sealed partial class DefenderApi(
         return DefenderContractMapper.ToContract(status, runner.CurrentScan, runner.CurrentUpdate);
     }
 
+    /// <summary>用户管道：不含资源（文件路径、URL）的威胁记录（ADR-0009 §6）。</summary>
     public async Task<IReadOnlyList<DefenderThreatInfo>> GetThreatsAsync(CancellationToken cancellationToken)
     {
         var threats = await client.GetThreatsAsync(cancellationToken).ConfigureAwait(false);
         return [.. threats.Select(DefenderContractMapper.ToContract)];
+    }
+
+    /// <summary>管理员管道：完整的威胁记录（含资源），写审计事件。</summary>
+    public async Task<IReadOnlyList<DefenderThreatDetailInfo>> GetThreatDetailsAsync(CallerContext caller, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+
+        IReadOnlyList<DefenderThreatDetailInfo>? result = null;
+        try
+        {
+            var threats = await client.GetThreatsAsync(cancellationToken).ConfigureAwait(false);
+            result = [.. threats.Select(DefenderContractMapper.ToDetailContract)];
+            return result;
+        }
+        finally
+        {
+            await AuditAsync(
+                caller,
+                EventKinds.AdminGetDefenderThreatDetails,
+                $"管理员 {caller.UserName} 查看了 Defender 威胁详情",
+                new { caller.UserName, caller.ProcessId, Count = result?.Count, Result = result is null ? FailedResult : "Succeeded" })
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>用户管道：快速 / 全盘扫描。</summary>
@@ -147,7 +171,7 @@ internal sealed partial class DefenderApi(
             await AuditAsync(
                 caller,
                 EventKinds.AdminStartDefenderCustomScan,
-                $"管理员 {caller.UserName} 发起了 Defender 自定义扫描：{validated}",
+                $"管理员 {caller.UserName} 发起了 Defender 自定义扫描",
                 new { caller.UserName, caller.ProcessId, Path = validated, Result = resultText })
                 .ConfigureAwait(false);
         }

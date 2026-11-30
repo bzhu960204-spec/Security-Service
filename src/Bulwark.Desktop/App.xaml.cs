@@ -5,6 +5,7 @@ using System.Windows;
 using Bulwark.Desktop.AdminCommands;
 using Bulwark.Desktop.Bridge;
 using Bulwark.Desktop.Logging;
+using Bulwark.Desktop.Notifications;
 using Bulwark.Desktop.Services;
 using Bulwark.Desktop.Startup;
 using Bulwark.Desktop.Tray;
@@ -25,6 +26,8 @@ public sealed partial class App : Application, IDisposable
     private ILogger<App> _logger = NullLogger<App>.Instance;
     private SingleInstance? _singleInstance;
     private ServiceConnectionManager? _connection;
+    private DesktopPreferencesStore? _preferences;
+    private ToastNotifier? _notifier;
     private BridgeDispatcher? _dispatcher;
     private TrayIcon? _tray;
     private MainWindow? _window;
@@ -89,7 +92,10 @@ public sealed partial class App : Application, IDisposable
             new WpfFolderPicker(Dispatcher, () => _window),
             _options.Development,
             factory.CreateLogger<AdminCommandService>());
-        var backend = new ServiceBridgeBackend(_connection, adminCommands, DesktopVersion.Current, _options.EnvironmentName);
+        _preferences = new DesktopPreferencesStore(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bulwark", "desktop.json"),
+            factory.CreateLogger<DesktopPreferencesStore>());
+        var backend = new ServiceBridgeBackend(_connection, adminCommands, _preferences, DesktopVersion.Current, _options.EnvironmentName);
         _dispatcher = new BridgeDispatcher(
             new BridgeOptions(_options.AllowedOrigin),
             backend,
@@ -98,6 +104,14 @@ public sealed partial class App : Application, IDisposable
         _tray = new TrayIcon();
         _tray.OpenRequested += (_, _) => ShowMainWindow();
         _tray.ExitRequested += OnTrayExitRequested;
+        _tray.NotificationClicked += (_, _) => ShowEventsPage();
+
+        _notifier = new ToastNotifier(
+            new TrayNotificationDisplay(Dispatcher, () => _tray),
+            _preferences,
+            TimeProvider.System,
+            factory.CreateLogger<ToastNotifier>());
+        _notifier.Attach(_connection);
 
         _connection.Start();
         LogStarted(_options.EnvironmentName, DesktopVersion.Current);
@@ -117,9 +131,18 @@ public sealed partial class App : Application, IDisposable
     /// <summary>连接管理器在 <see cref="ExitAsync"/> 中异步释放；这里只释放必须在退出前清理的资源。</summary>
     public void Dispose()
     {
+        _notifier?.Dispose();
         _tray?.Dispose();
+        _preferences?.Dispose();
         _singleInstance?.Dispose();
         _logging?.Dispose();
+    }
+
+    // 点击系统通知：打开主窗口并跳转到事件页面（T1.13）
+    private void ShowEventsPage()
+    {
+        ShowMainWindow();
+        _window?.NavigateTo("/events");
     }
 
     private void ShowMainWindow()

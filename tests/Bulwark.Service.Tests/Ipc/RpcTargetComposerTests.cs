@@ -40,6 +40,8 @@ public sealed class RpcTargetComposerTests
             .AddSingleton(Substitute.For<Core.Safety.IMutationGate>())
             .AddSingleton(Substitute.For<Platform.Windows.FileSystem.ILocalDirectoryInspector>())
             .AddSingleton<Service.Defender.DefenderApi>()
+            .AddSingleton(Substitute.For<Core.Autostart.IAutostartCollector>())
+            .AddSingleton<Service.Autostart.AutostartQueryService>()
             .AddLogging()
             .BuildServiceProvider();
     }

@@ -150,6 +150,43 @@ public sealed class DefenderCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Threats_NotElevated_Returns3WithoutConnecting()
+    {
+        _harness.Elevation.IsElevated.Returns(false);
+
+        var exitCode = await DefenderCommand.ThreatsAsync(asJson: false, _harness.Context, Ct);
+
+        Assert.Equal(ExitCodes.AccessDenied, exitCode);
+        Assert.Empty(_harness.Connections.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task Threats_Elevated_UsesAdminPipeAndPrintsResources()
+    {
+        _harness.Admin.GetDefenderThreatDetailsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new DefenderThreatDetailInfo
+            {
+                ThreatId = 1,
+                ThreatName = "Virus:DOS/EICAR_Test_File",
+                SeverityId = 5,
+                DetectedAt = DateTimeOffset.UnixEpoch,
+                ActionTaken = "已隔离",
+                Resources = [@"file:_C:\Users\test\eicar.com"],
+                IsActive = false,
+            },
+        ]);
+
+        var exitCode = await DefenderCommand.ThreatsAsync(asJson: false, _harness.Context, Ct);
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        await _harness.Connections.Received(1).ConnectAsync(PipeChannel.Admin, true, Arg.Any<CancellationToken>());
+        var output = _harness.Output.ToString();
+        Assert.Contains("Virus:DOS/EICAR_Test_File  已隔离", output, StringComparison.Ordinal);
+        Assert.Contains(@"    file:_C:\Users\test\eicar.com", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Parse_ScanCustom_InvokesAdminCommandWithPath()
     {
         _harness.Admin.StartDefenderCustomScanAsync(Arg.Any<CustomScanRequest>(), Arg.Any<CancellationToken>())
