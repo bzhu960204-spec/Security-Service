@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Bulwark.Cli.Tests" />
+    <!-- NSubstitute（Castle DynamicProxy）为内部接口 IServerInfoProbe 生成替身 -->
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 
 </Project>
