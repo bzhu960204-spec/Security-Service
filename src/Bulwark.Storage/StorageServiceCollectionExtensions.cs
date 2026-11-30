@@ -1,4 +1,6 @@
+using Bulwark.Core.Activity;
 using Bulwark.Core.Events;
+using Bulwark.Core.Retention;
 using Bulwark.Core.Safety;
 using Bulwark.Core.Settings;
 using Bulwark.Storage.Migrations;
@@ -20,6 +22,8 @@ public static class StorageServiceCollectionExtensions
         services.AddSingleton<IEventStore, SqliteEventStore>();
         services.AddSingleton<ISettingsStore, SqliteSettingsStore>();
         services.AddSingleton<IMutationStore, SqliteMutationStore>();
+        services.AddSingleton<IActivityStore, SqliteActivityStore>();
+        services.AddSingleton<IRetentionTask, ActivityRetentionTask>();
         return services;
     }
 }

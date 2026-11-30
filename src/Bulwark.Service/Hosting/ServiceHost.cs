@@ -1,5 +1,6 @@
 using System.Globalization;
 
+using Bulwark.Core.Activity;
 using Bulwark.Core.Events;
 using Bulwark.Core.Hosting;
 using Bulwark.Core.Safety;
@@ -7,6 +8,7 @@ using Bulwark.Core.Settings;
 using Bulwark.Platform.Windows.Hosting;
 using Bulwark.Platform.Windows.Safety;
 using Bulwark.Platform.Windows.Services;
+using Bulwark.Service.Activity;
 using Bulwark.Service.Autostart;
 using Bulwark.Service.Boot;
 using Bulwark.Service.Compliance;
@@ -71,6 +73,7 @@ internal static class ServiceHost
             builder.Services.AddSingleton<IEventStore, NullEventStore>();
             builder.Services.AddSingleton<ISettingsStore, NullSettingsStore>();
             builder.Services.AddSingleton<IMutationStore, NullMutationStore>();
+            builder.Services.AddSingleton<IActivityStore, NullActivityStore>();
         }
         else
         {
@@ -88,6 +91,7 @@ internal static class ServiceHost
         builder.Services.AddDefender();
         builder.Services.AddAutostart();
         builder.Services.AddBoot();
+        builder.Services.AddActivity();
         builder.Services.AddHostedService<ServiceLifetimeLogger>();
         builder.Services.AddBulwarkIpc();
 

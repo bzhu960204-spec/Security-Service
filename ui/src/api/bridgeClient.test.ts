@@ -197,6 +197,23 @@ describe('BridgeApiClient', () => {
     expect(webview.sent[0]).toMatchObject({ method: 'user.getFeatures', params: {} });
   });
 
+  it('maps the activity methods to the whitelisted bridge methods', () => {
+    const query = {
+      from: '2026-11-30T00:00:00Z',
+      to: null,
+      imageContains: 'notepad',
+      beforeId: 10,
+      limit: 50,
+    };
+    void client.getSysmonStatus();
+    void client.queryProcessActivity(query);
+    void client.queryNetworkActivity(query);
+
+    expect(webview.sent[0]).toMatchObject({ method: 'user.getSysmonStatus', params: {} });
+    expect(webview.sent[1]).toMatchObject({ method: 'user.queryProcessActivity', params: query });
+    expect(webview.sent[2]).toMatchObject({ method: 'user.queryNetworkActivity', params: query });
+  });
+
   it('maps the compliance methods and resolves a never-run report as null', async () => {
     const report = client.getComplianceReport();
     void client.runComplianceCheck();
