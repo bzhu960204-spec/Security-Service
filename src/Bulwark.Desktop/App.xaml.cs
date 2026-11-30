@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 
+using Bulwark.Desktop.AdminCommands;
 using Bulwark.Desktop.Bridge;
 using Bulwark.Desktop.Logging;
 using Bulwark.Desktop.Services;
@@ -83,7 +84,12 @@ public sealed partial class App : Application, IDisposable
             new BulwarkClientOptions { Channel = PipeChannel.User, Development = _options.Development },
             TimeProvider.System,
             factory.CreateLogger<ServiceConnectionManager>());
-        var backend = new ServiceBridgeBackend(_connection, DesktopVersion.Current, _options.EnvironmentName);
+        var adminCommands = new AdminCommandService(
+            new ElevatedProcessLauncher(),
+            new WpfFolderPicker(Dispatcher, () => _window),
+            _options.Development,
+            factory.CreateLogger<AdminCommandService>());
+        var backend = new ServiceBridgeBackend(_connection, adminCommands, DesktopVersion.Current, _options.EnvironmentName);
         _dispatcher = new BridgeDispatcher(
             new BridgeOptions(_options.AllowedOrigin),
             backend,

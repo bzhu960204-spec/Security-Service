@@ -1,10 +1,14 @@
+using System.Text.Json;
 using System.Threading.Channels;
 
 using Bulwark.Contracts;
+using Bulwark.Desktop.Bridge;
 using Bulwark.Desktop.Services;
 using Bulwark.Ipc;
 
 using Microsoft.Extensions.Logging;
+
+using NSubstitute;
 
 namespace Bulwark.Desktop.Tests.Services;
 
@@ -54,11 +58,14 @@ public sealed class ServiceConnectionManagerTests
 
         public int ConnectCount => Volatile.Read(ref _connectCount);
 
+        public BulwarkClientOptions? LastOptions { get; private set; }
+
         public ValueTask DisposeAsync() => Manager.DisposeAsync();
 
         private Task<IBulwarkConnection> ConnectAsync(BulwarkClientOptions options, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _connectCount);
+            LastOptions = options;
             Func<Task<IBulwarkConnection>> step;
             lock (_script)
             {
@@ -246,5 +253,30 @@ public sealed class ServiceConnectionManagerTests
         harness.Manager.Start();
 
         Assert.Throws<InvalidOperationException>(harness.Manager.Start);
+    }
+
+    [Fact]
+    public async Task Connect_PassesCallbacksThatRaiseServerNotificationReceivedAndForwardToBridgeEvent()
+    {
+        var connection = new FakeConnection();
+        await using var harness = new Harness(Succeed(connection));
+        var received = new List<ServerNotificationEventArgs>();
+        harness.Manager.ServerNotificationReceived += (_, args) => received.Add(args);
+        harness.Manager.Start();
+        Assert.True((await NextEventAsync(harness.Events)).Connected);
+
+        var callbacks = harness.LastOptions?.Callbacks;
+        Assert.NotNull(callbacks);
+        Assert.Equal(PipeChannel.User, harness.LastOptions?.Channel);
+        await callbacks.OnServerNotificationAsync(
+            new ServerNotification { Topic = NotificationTopic.EventsAppended, MaxSeverity = EventSeverityLevel.Critical });
+
+        var args = Assert.Single(received);
+        var dispatcher = new BridgeDispatcher(new BridgeOptions("https://bulwark-ui.example"), Substitute.For<IBridgeBackend>(), new ListLogger<BridgeDispatcher>());
+        using var json = JsonDocument.Parse(dispatcher.CreateServerNotificationEvent(args.Notification));
+        Assert.Equal("event", json.RootElement.GetProperty("type").GetString());
+        Assert.Equal("server.notification", json.RootElement.GetProperty("name").GetString());
+        Assert.Equal("EventsAppended", json.RootElement.GetProperty("payload").GetProperty("topic").GetString());
+        Assert.Equal("Critical", json.RootElement.GetProperty("payload").GetProperty("maxSeverity").GetString());
     }
 }
