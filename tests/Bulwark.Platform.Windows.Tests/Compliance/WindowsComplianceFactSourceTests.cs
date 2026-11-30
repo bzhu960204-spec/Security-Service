@@ -13,8 +13,9 @@ public sealed class WindowsComplianceFactSourceTests
 
     private static ComplianceFactCollectors Collectors(
         IFactCollector<DefenderFacts>? defender = null,
-        IFactCollector<FirewallFacts>? firewall = null) => new(
-        Stub.Of(new OsFacts { EditionId = "Professional", BuildNumber = 26100 }),
+        IFactCollector<FirewallFacts>? firewall = null,
+        IFactCollector<OsFacts>? os = null) => new(
+        os ?? Stub.Of(new OsFacts { EditionId = "Professional", BuildNumber = 26100 }),
         defender ?? Stub.Of(new DefenderFacts
         {
             AmRunningMode = "Normal",
@@ -81,9 +82,13 @@ public sealed class WindowsComplianceFactSourceTests
                 throw new InvalidOperationException("unreachable");
             },
             "无法读取 Defender 状态");
-        var source = new WindowsComplianceFactSource(Collectors(defender: hanging), time, NullLogger<WindowsComplianceFactSource>.Instance);
+        var os = Stub.Of(new OsFacts { EditionId = "Professional", BuildNumber = 26100 });
+        var source = new WindowsComplianceFactSource(Collectors(defender: hanging, os: os), time, NullLogger<WindowsComplianceFactSource>.Instance);
 
         var collecting = source.CollectAsync(Ct);
+        // 推进时间会让所有尚未完成的组一起超时：先等其他组在线程池上读完
+        await WaitUntilAsync(() => os.Calls == 1);
+        await Task.Delay(200, Ct);
         time.Advance(WindowsComplianceFactSource.CollectorTimeout);
         var facts = await collecting.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
@@ -128,6 +133,16 @@ public sealed class WindowsComplianceFactSourceTests
         where T : class =>
         Assert.True(fact.IsAvailable || !string.IsNullOrWhiteSpace(fact.UnavailableReason));
 
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var started = TimeProvider.System.GetTimestamp();
+        while (!condition())
+        {
+            Assert.True(TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(10), "Timed out waiting for the collector.");
+            await Task.Delay(10, Ct);
+        }
+    }
+
     private static class Stub
     {
         public static Stub<T> Of<T>(T value)
@@ -140,6 +155,8 @@ public sealed class WindowsComplianceFactSourceTests
     private sealed class Stub<T>(Func<CancellationToken, Task<Fact<T>>> collect, string failureReason) : IFactCollector<T>
         where T : class
     {
+        private int _calls;
+
         public Stub(Func<CancellationToken, Fact<T>> collect, string failureReason)
             : this(token => Task.FromResult(collect(token)), failureReason)
         {
@@ -147,6 +164,12 @@ public sealed class WindowsComplianceFactSourceTests
 
         public string FailureReason { get; } = failureReason;
 
-        public Task<Fact<T>> CollectAsync(CancellationToken cancellationToken) => collect(cancellationToken);
+        public int Calls => Volatile.Read(ref _calls);
+
+        public Task<Fact<T>> CollectAsync(CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _calls);
+            return collect(cancellationToken);
+        }
     }
 }
