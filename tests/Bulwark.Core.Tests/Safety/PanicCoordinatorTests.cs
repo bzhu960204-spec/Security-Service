@@ -22,7 +22,7 @@ public sealed class PanicCoordinatorTests : IDisposable
     {
         _undo = new RecordingUndoHandler { FailWhen = u => u.PayloadJson == "fail" };
         _gate = new MutationGate(
-            new FeatureModeProvider(new Dictionary<FeatureId, FeatureMode>(), _state),
+            new FeatureModeProvider(new Dictionary<FeatureId, FeatureMode> { [RecordingMutation.TestFeature] = FeatureMode.Enforce }, _state),
             _store,
             _events,
             [_undo],
@@ -164,6 +164,65 @@ public sealed class PanicCoordinatorTests : IDisposable
         await Create().TriggerAsync(null, Context);
 
         Assert.Contains(_events.Events, e => e.Kind == EventKinds.MutationReverted && (e.DataJson ?? string.Empty).Contains("\"panic\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Trigger_MutationInFlight_IsRevertedAfterItCompletes()
+    {
+        // T0.11 R1：紧急开关触发时闸门正在执行一个改动（记录仍是 Pending），它完成后也必须被撤销
+        var applying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mutation = new RecordingMutation(MutationKind.Intercept, "inflight", new UndoRecord("test.undo", "inflight"))
+        {
+            OnApply = async () =>
+            {
+                applying.SetResult();
+                await release.Task;
+            },
+        };
+        var execute = _gate.ExecuteAsync(mutation, Context, Ct);
+        await applying.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        var panic = Create().TriggerAsync(null, Context);
+        Assert.Equal(SafetyCeiling.Off, _state.Current.Ceiling);
+        // 给后台阶段足够的时间：修复前它会在这段时间内读到空的可撤销列表
+        await Task.Delay(200, Ct);
+        release.SetResult();
+
+        Assert.Equal(MutationDisposition.Applied, (await execute.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Disposition);
+        var outcome = await panic.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Equal(1, outcome.RevertedCount);
+        Assert.Equal(["inflight"], _undo.Reverted);
+        Assert.Equal(MutationStatus.Reverted, _store.Records.Single().Status);
+    }
+
+    [Fact]
+    public async Task Trigger_AfterPanic_NewMutationsAreSkipped()
+    {
+        await Create().TriggerAsync(null, Context);
+        var mutation = new RecordingMutation(MutationKind.Intercept);
+
+        var outcome = await _gate.ExecuteAsync(mutation, Context, Ct);
+
+        Assert.Equal(MutationDisposition.Skipped, outcome.Disposition);
+        Assert.Empty(mutation.Calls);
+    }
+
+    [Fact]
+    public async Task Trigger_ChangedSubscriberThrows_StillRevertsAndOtherSubscribersNotified()
+    {
+        // T0.11 R3：订阅者（M1 的功能宿主）抛出异常不能让紧急开关中止在同步阶段
+        AddApplied("x");
+        var notified = false;
+        _state.Changed += (_, _) => throw new InvalidOperationException("subscriber failed");
+        _state.Changed += (_, _) => notified = true;
+
+        var outcome = await Create().TriggerAsync(null, Context);
+
+        Assert.Equal(SafetyCeiling.Off, _state.Current.Ceiling);
+        Assert.True(notified);
+        Assert.True(_flag.Exists());
+        Assert.Equal(1, outcome.RevertedCount);
     }
 
     private PanicCoordinator Create(IEnumerable<IPanicHandler>? handlers = null) =>

@@ -60,7 +60,35 @@ public sealed class SafetyState : ISafetyState
             _current = updated;
         }
 
-        Changed?.Invoke(this, updated);
+        NotifyAll(updated);
         return true;
+    }
+
+    // 逐个通知：一个订阅者失败不能让后面的订阅者（例如要停止监听的功能）收不到通知。
+    // 新的上限此时已经生效；失败汇总后抛给调用方处理
+    private void NotifyAll(SafetyResolution updated)
+    {
+        if (Changed is not { } handlers)
+        {
+            return;
+        }
+
+        List<Exception>? failures = null;
+        foreach (var handler in handlers.GetInvocationList().Cast<EventHandler<SafetyResolution>>())
+        {
+            try
+            {
+                handler(this, updated);
+            }
+            catch (Exception ex)
+            {
+                (failures ??= []).Add(ex);
+            }
+        }
+
+        if (failures is not null)
+        {
+            throw new AggregateException("One or more safety ceiling subscribers failed.", failures);
+        }
     }
 }

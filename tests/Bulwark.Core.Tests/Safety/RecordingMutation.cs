@@ -15,6 +15,8 @@ internal sealed class RecordingMutation(
 
     public Func<Task>? OnApply { get; init; }
 
+    public Action? OnCapture { get; init; }
+
     public Exception? CaptureThrows { get; init; }
 
     public Exception? ApplyThrows { get; init; }
@@ -33,6 +35,8 @@ internal sealed class RecordingMutation(
         {
             Calls.Add($"capture:{name}");
         }
+
+        OnCapture?.Invoke();
 
         if (CaptureThrows is not null)
         {
