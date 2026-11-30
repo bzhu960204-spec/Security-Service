@@ -22,3 +22,6 @@ AdjustTokenPrivileges
 GetCurrentProcess
 TOKEN_PRIVILEGES
 SE_TAKE_OWNERSHIP_NAME
+CreateFile
+GetFileInformationByHandle
+CreateHardLink

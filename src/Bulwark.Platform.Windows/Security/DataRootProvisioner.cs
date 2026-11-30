@@ -87,7 +87,7 @@ public sealed class DataRootProvisioner : IDataRootProvisioner
             }
             else
             {
-                File.SetAttributes(path, FileAttributes.Normal);
+                // 不修改属性：该名称可能是硬链接，属性与链接目标共享
                 File.Delete(path);
             }
         }
@@ -115,6 +115,12 @@ public sealed class DataRootProvisioner : IDataRootProvisioner
                 {
                     HardenDirectory(child.FullName);
                     pending.Push(child.FullName);
+                }
+                else if (FileLinks.GetLinkCount(child.FullName) > 1)
+                {
+                    // 硬链接：只删除这个名称，绝不修改其安全描述符（会作用到链接目标上）。
+                    // 不清除只读属性（属性同样是共享的）；只读的硬链接删除失败时安装失败，即失败即关闭
+                    File.Delete(child.FullName);
                 }
                 else
                 {

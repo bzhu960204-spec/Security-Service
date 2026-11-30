@@ -1,6 +1,7 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
 
+using Bulwark.Platform.Windows.FileSystem;
 using Bulwark.Platform.Windows.Security;
 using Bulwark.Testing;
 
@@ -106,6 +107,27 @@ public sealed class DataRootProvisionerTests
         Assert.True(File.Exists(outsideFile));
         Assert.Equal(targetSddlBefore, Sddl(outside.Path));
         Assert.Equal(fileSddlBefore, FileSddl(outsideFile));
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_HardLinkToOutsideFile_LinkRemovedAndTargetAclUntouched()
+    {
+        TestEnvironment.SkipUnlessElevated();
+        using var temp = TempDirectory.Create();
+        using var outside = TempDirectory.Create();
+        var victim = Path.Combine(outside.Path, "victim.txt");
+        File.WriteAllText(victim, "victim");
+        var victimSddlBefore = FileSddl(victim);
+        var root = Path.Combine(temp.Path, "Bulwark");
+        Directory.CreateDirectory(Path.Combine(root, "config"));
+        var link = Path.Combine(root, "config", "linked.txt");
+        FileLinks.CreateHardLink(link, victim);
+
+        await _provisioner.ProvisionAsync(root, TestContext.Current.CancellationToken);
+
+        Assert.False(File.Exists(link));
+        Assert.Equal("victim", File.ReadAllText(victim));
+        Assert.Equal(victimSddlBefore, FileSddl(victim));
     }
 
     private static void AssertHardened(FileSystemSecurity security)
