@@ -54,18 +54,9 @@ public sealed partial class MutationGate : IMutationGate, IDisposable
         try
         {
             var mode = _modes.GetEffectiveMode(mutation.Feature);
-            if (mode == FeatureMode.Disabled)
+            if (!ShouldApply(mode, mutation.Kind))
             {
-                LogSkipped(mutation.Feature.Value, mutation.Subject);
-                return new MutationOutcome(MutationDisposition.Skipped, mode, null, null);
-            }
-
-            // Operate 类只要不是 Disabled 就执行；其他类只有 Enforce 才执行
-            if (mode != FeatureMode.Enforce && mutation.Kind != MutationKind.Operate)
-            {
-                await AppendEventAsync(mutation, mode, context, EventKinds.MutationSimulated, EventOutcome.Simulated,
-                    EventSeverity.Info, $"已记录（只记录模式）：本应{mutation.Description}", null).ConfigureAwait(false);
-                return new MutationOutcome(MutationDisposition.Simulated, mode, null, null);
+                return await NotAppliedAsync(mutation, mode, context).ConfigureAwait(false);
             }
 
             return await ApplyCoreAsync(mutation, mode, context, cancellationToken).ConfigureAwait(false);
@@ -151,7 +142,30 @@ public sealed partial class MutationGate : IMutationGate, IDisposable
         }
     }
 
+    public async Task WaitForIdleAsync(CancellationToken cancellationToken)
+    {
+        await _serial.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _serial.Release();
+    }
+
     public void Dispose() => _serial.Dispose();
+
+    // Operate 类只要不是 Disabled 就执行；其他类只有 Enforce 才执行
+    private static bool ShouldApply(FeatureMode mode, MutationKind kind) =>
+        mode == FeatureMode.Enforce || (mode != FeatureMode.Disabled && kind == MutationKind.Operate);
+
+    private async Task<MutationOutcome> NotAppliedAsync(ISystemMutation mutation, FeatureMode mode, MutationContext context)
+    {
+        if (mode == FeatureMode.Disabled)
+        {
+            LogSkipped(mutation.Feature.Value, mutation.Subject);
+            return new MutationOutcome(MutationDisposition.Skipped, mode, null, null);
+        }
+
+        await AppendEventAsync(mutation, mode, context, EventKinds.MutationSimulated, EventOutcome.Simulated,
+            EventSeverity.Info, $"已记录（只记录模式）：本应{mutation.Description}", null).ConfigureAwait(false);
+        return new MutationOutcome(MutationDisposition.Simulated, mode, null, null);
+    }
 
     private async Task<MutationOutcome> ApplyCoreAsync(
         ISystemMutation mutation,
@@ -173,6 +187,13 @@ public sealed partial class MutationGate : IMutationGate, IDisposable
         {
             LogCaptureFailed(ex, mutation.Feature.Value, mutation.Subject);
             return await FailWithoutRecordAsync(mutation, mode, context, "无法备份撤销信息，未执行").ConfigureAwait(false);
+        }
+
+        // 备份可能耗时，其间紧急开关可能已经降低上限：写入记录、执行之前再读一次
+        mode = _modes.GetEffectiveMode(mutation.Feature);
+        if (!ShouldApply(mode, mutation.Kind))
+        {
+            return await NotAppliedAsync(mutation, mode, context).ConfigureAwait(false);
         }
 
         if (undo is null && mutation.Kind == MutationKind.Remediate)

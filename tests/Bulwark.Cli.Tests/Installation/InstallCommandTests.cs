@@ -1,3 +1,4 @@
+using Bulwark.Platform.Windows.Security;
 using Bulwark.Platform.Windows.Services;
 
 using NSubstitute;
@@ -85,6 +86,24 @@ public sealed class InstallCommandTests
         await fixture.Files.Received(1).DeleteDirectoryAsync(InstallerFixture.InstallDirectory, Arg.Any<CancellationToken>());
         await fixture.Files.DidNotReceive().DeleteDirectoryAsync(InstallerFixture.DataRootPath, Arg.Any<CancellationToken>());
         await fixture.EventLogSources.DidNotReceive().CreateSourceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await fixture.Services.DidNotReceive().CreateAsync(Arg.Any<ServiceCreationSpec>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Install_DataRootUntrusted_ExplainsAndRemovesCopiedFilesOnly()
+    {
+        // T0.11 R2：安装程序拒绝接管抢先创建的数据目录，并告诉管理员怎么处理
+        using var fixture = new InstallerFixture();
+        fixture.DataRoot.ProvisionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new UntrustedDataRootException("untrusted"));
+
+        var exitCode = await fixture.InstallAsync();
+
+        Assert.Equal(ExitCodes.GeneralError, exitCode);
+        Assert.Contains("拒绝接管", fixture.Error.ToString(), StringComparison.Ordinal);
+        Assert.Contains(InstallerFixture.DataRootPath, fixture.Error.ToString(), StringComparison.Ordinal);
+        await fixture.Files.Received(1).DeleteDirectoryAsync(InstallerFixture.InstallDirectory, Arg.Any<CancellationToken>());
+        await fixture.Files.DidNotReceive().DeleteDirectoryAsync(InstallerFixture.DataRootPath, Arg.Any<CancellationToken>());
         await fixture.Services.DidNotReceive().CreateAsync(Arg.Any<ServiceCreationSpec>(), Arg.Any<CancellationToken>());
     }
 

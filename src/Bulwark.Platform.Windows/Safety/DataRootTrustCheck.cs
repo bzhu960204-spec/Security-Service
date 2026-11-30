@@ -20,7 +20,8 @@ public static class DataRootTrustCheck
         foreach (var name in SubdirectoryNames)
         {
             var path = Path.Combine(root, name);
-            if (!Path.Exists(path) && !IsDanglingLink(path))
+            // 不跟随链接：目标不存在的链接本身也要检查；无法读取时交给 InspectEntry 判为不受信任
+            if (TrustedPathInspector.TryProbe(path, out var attributes) && attributes is null)
             {
                 continue;
             }
@@ -34,8 +35,4 @@ public static class DataRootTrustCheck
 
         return TrustResult.Trusted;
     }
-
-    // Path.Exists 对目标不存在的链接返回 false；链接本身仍然存在，必须检查
-    private static bool IsDanglingLink(string path) =>
-        FileSystem.ReparsePoints.TryGetAttributes(path) is not null;
 }

@@ -2,6 +2,7 @@ using System.CommandLine;
 
 using Bulwark.Contracts;
 using Bulwark.Ipc;
+using Bulwark.Platform.Windows.Security;
 using Bulwark.Platform.Windows.Services;
 
 namespace Bulwark.Cli.Installation;
@@ -73,6 +74,13 @@ internal static class InstallCommand
         var serverInfo = await installer.RunAsync(source, cancellationToken);
         if (serverInfo is null)
         {
+            if (installer.DataRootUntrusted)
+            {
+                await error.WriteLineAsync(
+                    $"数据目录 {context.Layout.DataRoot} 已经存在，但不是由管理员创建的（可能被其他用户抢先创建），为安全起见拒绝接管。"
+                    + "请确认其中没有需要保留的内容，以管理员身份删除该目录后重新安装。");
+            }
+
             await error.WriteLineAsync(installer.RollbackSucceeded
                 ? "安装失败，已撤销已完成的步骤。详细信息见日志。"
                 : "安装失败，部分步骤未能撤销。详细信息见日志。");
@@ -126,6 +134,8 @@ internal static class InstallCommand
         private readonly Stack<(string Step, Func<Task> Undo)> _undo = new();
 
         public bool RollbackSucceeded { get; private set; } = true;
+
+        public bool DataRootUntrusted { get; private set; }
 
         public async Task<ServerInfo?> RunAsync(string source, CancellationToken cancellationToken)
         {
@@ -187,6 +197,7 @@ internal static class InstallCommand
             {
                 // Cli 命令边界（ADR-0006）：任何失败都要回滚，详细信息只写日志
                 InstallerLog.StepFailed(context.Logger, currentStep, ex);
+                DataRootUntrusted = ex is UntrustedDataRootException;
                 await output.WriteLineAsync("  失败，正在撤销……");
                 await RollbackAsync();
                 return null;

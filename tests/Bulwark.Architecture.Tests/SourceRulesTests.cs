@@ -1,7 +1,16 @@
+using System.Text.RegularExpressions;
+
 namespace Bulwark.Architecture.Tests;
 
-public sealed class SourceRulesTests
+public sealed partial class SourceRulesTests
 {
+    // 成员访问形式的 ApplyAsync：调用、方法组（委托）、?.、空白、换行后的 .ApplyAsync 都算；
+    // 不匹配接口声明和实现类自己的方法定义（ADR-0004 §3 允许的位置）
+    private static readonly Regex ApplyAsyncMemberAccess = ApplyAsyncMemberAccessPattern();
+
+    [GeneratedRegex(@"\.\s*ApplyAsync\b", RegexOptions.CultureInvariant)]
+    private static partial Regex ApplyAsyncMemberAccessPattern();
+
     [Fact]
     public void Source_Always_HasNoHandWrittenPInvoke()
     {
@@ -26,7 +35,7 @@ public sealed class SourceRulesTests
     public void Source_Always_CallsApplyAsyncOnlyFromMutationGate()
     {
         var allowed = Path.Combine("src", "Bulwark.Core", "Safety", "MutationGate.cs") + ":";
-        var violations = SourceScanner.FindViolations([".ApplyAsync("])
+        var violations = SourceScanner.FindPatternViolations(ApplyAsyncMemberAccess)
             .Where(v => !v.StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
@@ -39,8 +48,24 @@ public sealed class SourceRulesTests
     public void Source_MutationGate_StillContainsTheOnlyApplyAsyncCall()
     {
         // 防止上一条测试因为文件改名或扫描失效而“空过”
-        var calls = SourceScanner.FindViolations([".ApplyAsync("]);
+        var calls = SourceScanner.FindPatternViolations(ApplyAsyncMemberAccess);
 
         Assert.Single(calls);
     }
+
+    [Theory]
+    [InlineData("await mutation.ApplyAsync(cancellationToken);")]
+    [InlineData("await mutation . ApplyAsync (cancellationToken);")]
+    [InlineData("await mutation?.ApplyAsync(cancellationToken);")]
+    [InlineData("Func<CancellationToken, Task> apply = mutation.ApplyAsync;")]
+    [InlineData("    .ApplyAsync(cancellationToken)")]
+    public void ApplyAsyncPattern_CallOrMethodGroup_Matches(string line) =>
+        Assert.Matches(ApplyAsyncMemberAccess, line);
+
+    [Theory]
+    [InlineData("Task ApplyAsync(CancellationToken cancellationToken);")]
+    [InlineData("public async Task ApplyAsync(CancellationToken cancellationToken)")]
+    [InlineData("await ApplyAsync(connection, migration, cancellationToken);")]
+    public void ApplyAsyncPattern_DeclarationOrOwnMethod_DoesNotMatch(string line) =>
+        Assert.DoesNotMatch(ApplyAsyncMemberAccess, line);
 }

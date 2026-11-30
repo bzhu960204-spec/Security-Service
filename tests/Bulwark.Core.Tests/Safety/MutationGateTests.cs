@@ -218,7 +218,52 @@ public sealed class MutationGateTests : IDisposable
 
         Assert.Equal(MutationDisposition.Applied, first.Disposition);
         Assert.Equal(MutationDisposition.Simulated, second.Disposition);
-        Assert.Equal(2, _modes.Calls);
+        // Enforce 的调用读两次（进入闸门时、备份之后），Audit 的调用读一次
+        Assert.Equal(3, _modes.Calls);
+    }
+
+    [Theory]
+    [InlineData(FeatureMode.Disabled, MutationDisposition.Skipped)]
+    [InlineData(FeatureMode.Audit, MutationDisposition.Simulated)]
+    public async Task Execute_CeilingLoweredDuringCapture_DoesNotApply(FeatureMode loweredTo, MutationDisposition expected)
+    {
+        // T0.11 R1：备份期间紧急开关降低了上限，闸门不能再按进入时读到的 Enforce 执行
+        _modes.Mode = FeatureMode.Enforce;
+        var mutation = new RecordingMutation(MutationKind.Intercept) { OnCapture = () => _modes.Mode = loweredTo };
+
+        var outcome = await _gate.ExecuteAsync(mutation, Context, Ct);
+
+        Assert.Equal(expected, outcome.Disposition);
+        Assert.Equal(loweredTo, outcome.EffectiveMode);
+        Assert.Equal(["capture:m"], mutation.Calls);
+        Assert.Empty(_store.Records);
+    }
+
+    [Fact]
+    public async Task WaitForIdle_MutationInProgress_CompletesOnlyAfterItFinishes()
+    {
+        _modes.Mode = FeatureMode.Enforce;
+        var applying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mutation = new RecordingMutation(MutationKind.Intercept)
+        {
+            OnApply = async () =>
+            {
+                applying.SetResult();
+                await release.Task;
+            },
+        };
+        var execute = _gate.ExecuteAsync(mutation, Context, Ct);
+        await applying.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        var idle = _gate.WaitForIdleAsync(Ct);
+        await Task.Delay(100, Ct);
+        Assert.False(idle.IsCompleted);
+
+        release.SetResult();
+        await idle.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Equal(MutationStatus.Applied, _store.Records.Single().Status);
+        Assert.Equal(MutationDisposition.Applied, (await execute).Disposition);
     }
 
     [Fact]

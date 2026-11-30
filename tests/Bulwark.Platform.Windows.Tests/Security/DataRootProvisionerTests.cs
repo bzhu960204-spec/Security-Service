@@ -21,8 +21,9 @@ public sealed class DataRootProvisionerTests
     private readonly DataRootProvisioner _provisioner = new();
 
     [Fact]
-    public async Task ProvisionAsync_PreexistingUserWritableDirectory_IsReset()
+    public async Task ProvisionAsync_PreexistingUntrustedRoot_RefusesAndChangesNothing()
     {
+        // T0.11 R2：不接管抢先创建的根目录（创建者可能留有 WRITE_DAC 句柄，或在检查与改写之间换成联接）
         TestEnvironment.SkipUnlessElevated();
         using var temp = TempDirectory.Create();
         var root = Path.Combine(temp.Path, "Bulwark");
@@ -32,6 +33,31 @@ public sealed class DataRootProvisionerTests
         File.WriteAllText(planted, "{}");
         MakeUserOwnedAndUsersWritable(root);
         MakeUserOwnedAndUsersWritable(config);
+        var rootBefore = Sddl(root);
+        var configBefore = Sddl(config);
+        var plantedBefore = FileSddl(planted);
+
+        await Assert.ThrowsAsync<UntrustedDataRootException>(() => _provisioner.ProvisionAsync(root, TestContext.Current.CancellationToken));
+
+        Assert.Equal(rootBefore, Sddl(root));
+        Assert.Equal(configBefore, Sddl(config));
+        Assert.Equal(plantedBefore, FileSddl(planted));
+        Assert.Equal("config", Path.GetFileName(Assert.Single(Directory.EnumerateFileSystemEntries(root))));
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_TrustedRootWithUserWritableChildren_ChildrenReset()
+    {
+        TestEnvironment.SkipUnlessElevated();
+        using var temp = TempDirectory.Create();
+        var root = Path.Combine(temp.Path, "Bulwark");
+        await _provisioner.ProvisionAsync(root, TestContext.Current.CancellationToken);
+        var config = Path.Combine(root, "config");
+        var nested = Directory.CreateDirectory(Path.Combine(root, "logs", "old")).FullName;
+        var planted = Path.Combine(config, "safety.json");
+        File.WriteAllText(planted, "{}");
+        MakeUserOwnedAndUsersWritable(config);
+        MakeUserOwnedAndUsersWritable(nested);
 
         var created = await _provisioner.ProvisionAsync(root, TestContext.Current.CancellationToken);
 
@@ -42,6 +68,7 @@ public sealed class DataRootProvisionerTests
             AssertHardened(new DirectoryInfo(Path.Combine(root, name)).GetAccessControl());
         }
 
+        AssertHardened(new DirectoryInfo(nested).GetAccessControl());
         AssertHardened(new FileInfo(planted).GetAccessControl());
     }
 
@@ -93,9 +120,11 @@ public sealed class DataRootProvisionerTests
         var targetSddlBefore = Sddl(outside.Path);
         var fileSddlBefore = FileSddl(outsideFile);
         var root = Path.Combine(temp.Path, "Bulwark");
+        await _provisioner.ProvisionAsync(root, TestContext.Current.CancellationToken);
         Directory.CreateDirectory(Path.Combine(root, "logs", "old"));
         var data = Path.Combine(root, "data");
         var deepLink = Path.Combine(root, "logs", "old", "link");
+        Directory.Delete(data);
         Directory.CreateSymbolicLink(data, outside.Path);
         Directory.CreateSymbolicLink(deepLink, outside.Path);
 
@@ -119,7 +148,7 @@ public sealed class DataRootProvisionerTests
         File.WriteAllText(victim, "victim");
         var victimSddlBefore = FileSddl(victim);
         var root = Path.Combine(temp.Path, "Bulwark");
-        Directory.CreateDirectory(Path.Combine(root, "config"));
+        await _provisioner.ProvisionAsync(root, TestContext.Current.CancellationToken);
         var link = Path.Combine(root, "config", "linked.txt");
         FileLinks.CreateHardLink(link, victim);
 

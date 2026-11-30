@@ -134,6 +134,22 @@ public sealed class PanicCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Panic_DataRootUntrusted_FlagNotWrittenButServiceStillCalled()
+    {
+        // T0.11 R2：数据目录不受信任时 install 拒绝接管，panic 也不能因此中止
+        _dataRoot.ProvisionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new UntrustedDataRootException("untrusted"));
+        _client.PanicAsync(Arg.Any<string?>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(Result(0));
+
+        var exitCode = await PanicCommand.RunAsync(null, false, Context(Path.Combine(_config.Path, "missing")), _output, _error, Ct);
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        _flag.DidNotReceive().Write(Arg.Any<string?>(), Arg.Any<DateTimeOffset>());
+        await _client.Received(1).PanicAsync(Arg.Any<string?>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        Assert.Contains("标记写入失败", _output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Panic_Json_IsDeserializable()
     {
         _client.PanicAsync(Arg.Any<string?>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(Result(1));

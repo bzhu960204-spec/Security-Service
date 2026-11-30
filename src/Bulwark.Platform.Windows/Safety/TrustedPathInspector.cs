@@ -49,11 +49,16 @@ public static class TrustedPathInspector
         return InspectEntry(filePath, expectDirectory: false);
     }
 
-    /// <summary>检查单个文件或目录（不存在视为不受信任）。</summary>
+    /// <summary>检查单个文件或目录（不存在、无法读取都视为不受信任）。</summary>
     internal static TrustResult InspectEntry(string path, bool expectDirectory)
     {
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-        if (ReparsePoints.TryGetAttributes(path) is not { } attributes)
+        if (!TryProbe(path, out var found))
+        {
+            return TrustResult.Untrusted($"不受信任：无法读取 {name}");
+        }
+
+        if (found is not { } attributes)
         {
             return TrustResult.Untrusted($"不受信任：{name} 不存在");
         }
@@ -107,5 +112,23 @@ public static class TrustedPathInspector
         }
 
         return TrustResult.Trusted;
+    }
+
+    /// <summary>
+    /// 读取路径本身（不跟随链接）的属性。返回 false 表示无法确定（例如无权读取）：
+    /// 安全上限的输入读不到时不能让服务启动失败，而是按更严格的结果处理（ADR-0006 §1）。
+    /// </summary>
+    internal static bool TryProbe(string path, out FileAttributes? attributes)
+    {
+        try
+        {
+            attributes = ReparsePoints.TryGetAttributes(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            attributes = null;
+            return false;
+        }
     }
 }

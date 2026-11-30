@@ -93,7 +93,16 @@ public sealed partial class PanicCoordinator
                 LogPanicFlagWriteFailed(ex);
             }
 
-            _safetyState.Lower(SafetyCeiling.Off, SafetySourceNames.RuntimePanic, detail);
+            try
+            {
+                _safetyState.Lower(SafetyCeiling.Off, SafetySourceNames.RuntimePanic, detail);
+            }
+            catch (AggregateException ex)
+            {
+                // 上限在通知订阅者之前已经生效；某个订阅者失败不能阻止撤销阶段
+                LogChangedSubscriberFailed(ex);
+            }
+
             LogPanicTriggered(detail, context.ActorSid);
 
             var panicContext = context with { Trigger = "panic" };
@@ -110,6 +119,9 @@ public sealed partial class PanicCoordinator
         var failed = 0;
         try
         {
+            // 先等闸门中正在执行的改动结束：否则它的记录此刻仍是 Pending，不在可撤销列表中，执行完后就成了漏网之鱼。
+            // 上限已经是 Off，之后进入闸门的改动一律跳过
+            await _gate.WaitForIdleAsync(_stoppingToken).ConfigureAwait(false);
             var records = await _store.GetRevertibleAsync(_stoppingToken).ConfigureAwait(false);
             foreach (var record in records)
             {
@@ -202,6 +214,9 @@ public sealed partial class PanicCoordinator
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Writing the panic flag failed; the ceiling is Off for this run only")]
     private partial void LogPanicFlagWriteFailed(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A safety ceiling subscriber failed while handling the panic; the ceiling is Off")]
+    private partial void LogChangedSubscriberFailed(Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Panic revert of mutation {MutationId} failed")]
     private partial void LogItemFailed(Exception exception, long mutationId);

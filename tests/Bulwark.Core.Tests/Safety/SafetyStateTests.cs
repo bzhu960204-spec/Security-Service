@@ -58,4 +58,21 @@ public sealed class SafetyStateTests
         Assert.Equal(SafetyCeiling.ObserveOnly, state.Current.Ceiling);
         Assert.Equal(8, state.Current.Sources.Count);
     }
+
+    [Fact]
+    public void Lower_SubscriberThrows_CeilingLoweredAllSubscribersNotifiedThenThrows()
+    {
+        // T0.11 R3
+        var state = Create(SafetyCeiling.Full);
+        var notified = new List<string>();
+        state.Changed += (_, _) => notified.Add("first");
+        state.Changed += (_, _) => throw new InvalidOperationException("boom");
+        state.Changed += (_, _) => notified.Add("third");
+
+        var exception = Assert.Throws<AggregateException>(() => state.Lower(SafetyCeiling.Off, SafetySourceNames.RuntimePanic, "x"));
+
+        Assert.IsType<InvalidOperationException>(Assert.Single(exception.InnerExceptions));
+        Assert.Equal(["first", "third"], notified);
+        Assert.Equal(SafetyCeiling.Off, state.Current.Ceiling);
+    }
 }

@@ -2,6 +2,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 
 using Bulwark.Platform.Windows.FileSystem;
+using Bulwark.Platform.Windows.Safety;
 
 using Windows.Win32;
 
@@ -9,8 +10,9 @@ namespace Bulwark.Platform.Windows.Security;
 
 /// <summary>
 /// ADR-0005 §2：所有者 Administrators；受保护的 DACL，只有 SYSTEM 与 Administrators 完全控制。
-/// 已存在的目录先取得所有权再重置 DACL，并逐级处理已有子项；每一级在处理前都检查是否为重解析点，
-/// 是则只删除链接本身（不枚举、不修改其目标）。
+/// 根目录不存在（或是重解析点）时新建；已经存在时只有本来就受信任（判定标准与服务启动时的数据根检查相同）
+/// 才接管，否则拒绝（<see cref="UntrustedDataRootException"/>）。接管后逐级重置已有子项；
+/// 每一级在处理前都检查是否为重解析点，是则只删除链接本身（不枚举、不修改其目标）。
 /// </summary>
 public sealed class DataRootProvisioner : IDataRootProvisioner
 {
@@ -28,6 +30,19 @@ public sealed class DataRootProvisioner : IDataRootProvisioner
         using var takeOwnership = TokenPrivilegeScope.Enable(PInvoke.SE_TAKE_OWNERSHIP_NAME);
 
         var created = EnsureRealDirectory(root);
+
+        // 不接管不受信任的根目录。它的所有者（抢先创建者）可以：
+        // 1. 在检查与按路径改写安全描述符之间把目录换成联接，让安装程序递归改写、删除任意位置的文件；
+        // 2. 事先打开一个带 WRITE_DAC 的句柄。句柄的权限在打开时确定，重置 DACL 后仍然有效，
+        //    安装完成后就能把目录重新改成自己可写，再借 SYSTEM 写日志等操作实现任意写。
+        // 两者都无法在“接管”方案中堵住，只能失败即关闭，由管理员确认后手动删除。
+        // 受信任的根目录（本次新建，或上次安装留下）普通用户无法改动，以上两点都不成立
+        var trust = TrustedPathInspector.InspectEntry(root, expectDirectory: true);
+        if (!trust.IsTrusted)
+        {
+            throw new UntrustedDataRootException($"Data root '{root}' already exists and is not trusted; refusing to take it over: {trust.Reason}");
+        }
+
         HardenDirectory(root);
         HardenDescendants(root, cancellationToken);
 
