@@ -1,6 +1,7 @@
 import type { ApiClient } from './client';
 import {
   RpcErrorCodes,
+  type AdminCommandRequest,
   type AdminCommandResult,
   type ComplianceCategoryValue,
   type ComplianceCheckInfo,
@@ -24,6 +25,12 @@ import {
   type BootPerformanceInfo,
   type BootPerformanceRequest,
   type BootRecordInfo,
+  type DefenderOperationInfo,
+  type DefenderOperationKind,
+  type DefenderStatusInfo,
+  type DefenderThreatInfo,
+  type MutationResult,
+  type StartDefenderScanRequest,
 } from './contracts.gen';
 import { ApiError } from './errors';
 import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
@@ -36,6 +43,8 @@ const adminCommandDelayMs = 800;
 const complianceCheckDelayMs = 800;
 // 与服务端相同：两次按需检查之间至少间隔 30 秒（T1.20）
 const complianceRateLimitMs = 30_000;
+// 模拟的扫描 / 病毒库更新持续 5 秒
+const defenderOperationMs = 5_000;
 
 function delay(ms: number = mockDelayMs): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -433,16 +442,70 @@ const mockBoots: BootRecordInfo[] = bootSeconds.map((seconds, index) => {
   };
 });
 
+const hourMs = 3_600_000;
+const dayMs = 24 * hourMs;
+
+// data：病毒库 1 天前更新，有快速 / 全盘扫描记录；empty：从未扫描过
+function mockDefenderStatus(scenario: MockScenario, startedAt: number): DefenderStatusInfo {
+  const ago = (ms: number) => new Date(startedAt - ms).toISOString();
+  return {
+    available: true,
+    unavailableReason: null,
+    amRunningMode: 'Normal',
+    antivirusEnabled: true,
+    realTimeProtectionEnabled: true,
+    behaviorMonitorEnabled: true,
+    isTamperProtected: true,
+    engineVersion: '1.1.24090.11',
+    signatureVersion: '1.421.123.0',
+    signatureLastUpdated: ago(dayMs),
+    quickScanEndTime: scenario === 'empty' ? null : ago(2 * dayMs),
+    fullScanEndTime: scenario === 'empty' ? null : ago(20 * dayMs),
+    currentScan: null,
+    currentUpdate: null,
+  };
+}
+
+// 一条已清除、一条仍活动
+function mockDefenderThreats(startedAt: number): DefenderThreatInfo[] {
+  return [
+    {
+      threatId: 2147735505,
+      threatName: 'Trojan:Win32/Wacatac.B!ml',
+      severityId: 4,
+      detectedAt: new Date(startedAt - 3 * hourMs).toISOString(),
+      actionTaken: null,
+      isActive: true,
+    },
+    {
+      threatId: 2147519003,
+      threatName: 'Virus:DOS/EICAR_Test_File',
+      severityId: 5,
+      detectedAt: new Date(startedAt - 6 * dayMs).toISOString(),
+      actionTaken: '已隔离',
+      isActive: false,
+    },
+  ];
+}
+
+function mockOperation(operation: DefenderOperationKind): DefenderOperationInfo {
+  return { operation, startedAt: new Date().toISOString() };
+}
+
 export class MockApiClient implements ApiClient {
   private readonly startedAt = Date.now();
   private complianceReport: ComplianceReportInfo | null;
   private lastComplianceRunAt: number | null = null;
+  private readonly defenderStatus: DefenderStatusInfo;
+  private readonly defenderThreats: DefenderThreatInfo[];
 
   constructor(scenario: MockScenario = 'data') {
     this.complianceReport =
       scenario === 'empty'
         ? null
         : mockComplianceReport(new Date(this.startedAt - 25 * 60_000).toISOString());
+    this.defenderStatus = mockDefenderStatus(scenario, this.startedAt);
+    this.defenderThreats = scenario === 'empty' ? [] : mockDefenderThreats(this.startedAt);
   }
   private preferences: DesktopPreferences = { notificationsEnabled: true };
 
@@ -563,9 +626,67 @@ export class MockApiClient implements ApiClient {
     return { available: true, unavailableReason: null, boots: mockBoots.slice(0, request.count) };
   }
 
-  // 模拟实现不弹 UAC，固定返回成功
-  async runAdminCommand(): Promise<AdminCommandResult> {
+  async getDefenderStatus(): Promise<DefenderStatusInfo> {
+    await delay();
+    const now = Date.now();
+    const status = this.defenderStatus;
+    // 模拟的操作 5 秒后结束：扫描结束时记录扫描时间，更新结束时记录病毒库时间
+    if (
+      status.currentScan &&
+      now - Date.parse(status.currentScan.startedAt) >= defenderOperationMs
+    ) {
+      const finishedAt = new Date(now).toISOString();
+      if (status.currentScan.operation === 'FullScan') {
+        status.fullScanEndTime = finishedAt;
+      } else {
+        status.quickScanEndTime = finishedAt;
+      }
+      status.currentScan = null;
+    }
+    if (
+      status.currentUpdate &&
+      now - Date.parse(status.currentUpdate.startedAt) >= defenderOperationMs
+    ) {
+      status.signatureLastUpdated = new Date(now).toISOString();
+      status.currentUpdate = null;
+    }
+    return {
+      ...status,
+      currentScan: status.currentScan ? { ...status.currentScan } : null,
+      currentUpdate: status.currentUpdate ? { ...status.currentUpdate } : null,
+    };
+  }
+
+  async getDefenderThreats(): Promise<DefenderThreatInfo[]> {
+    await delay();
+    return this.defenderThreats.map((item) => ({ ...item }));
+  }
+
+  async startDefenderScan(request: StartDefenderScanRequest): Promise<MutationResult> {
+    await this.getDefenderStatus();
+    if (this.defenderStatus.currentScan) {
+      throw new ApiError(RpcErrorCodes.Conflict, '已有扫描正在进行，请等扫描结束后再试。', null);
+    }
+    const operation: DefenderOperationKind = request.kind === 'Full' ? 'FullScan' : 'QuickScan';
+    this.defenderStatus.currentScan = mockOperation(operation);
+    return { disposition: 'Applied', mutationId: null, message: '已开始扫描' };
+  }
+
+  async updateDefenderSignatures(): Promise<MutationResult> {
+    await this.getDefenderStatus();
+    if (this.defenderStatus.currentUpdate) {
+      throw new ApiError(RpcErrorCodes.Conflict, '病毒库正在更新，请等更新结束后再试。', null);
+    }
+    this.defenderStatus.currentUpdate = mockOperation('SignatureUpdate');
+    return { disposition: 'Applied', mutationId: null, message: '已开始更新病毒库' };
+  }
+
+  // 模拟实现不弹 UAC，固定返回成功；自定义扫描同样模拟 5 秒的扫描
+  async runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult> {
     await delay(adminCommandDelayMs);
+    if (request.command === 'DefenderCustomScan' && !this.defenderStatus.currentScan) {
+      this.defenderStatus.currentScan = mockOperation('CustomScan');
+    }
     return { outcome: 'Succeeded', exitCode: 0 };
   }
 

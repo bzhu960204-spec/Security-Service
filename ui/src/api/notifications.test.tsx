@@ -60,12 +60,25 @@ describe('useServerNotifications', () => {
     expect(invalidatedKeys(invalidate)).toEqual([['features']]);
   });
 
-  it('invalidates events, event stats and mutations on EventsAppended', () => {
+  it('invalidates events, event stats, mutations and Defender threats on EventsAppended', () => {
     const { invalidate } = setup();
 
     emit({ topic: 'EventsAppended', maxSeverity: 'Critical' });
 
-    expect(invalidatedKeys(invalidate)).toEqual([['events'], ['eventStats'], ['mutations']]);
+    expect(invalidatedKeys(invalidate)).toEqual([
+      ['events'],
+      ['eventStats'],
+      ['mutations'],
+      ['defender', 'threats'],
+    ]);
+  });
+
+  it('invalidates all Defender queries on DefenderChanged', () => {
+    const { invalidate } = setup();
+
+    emit({ topic: 'DefenderChanged', maxSeverity: null });
+
+    expect(invalidatedKeys(invalidate)).toEqual([['defender']]);
   });
 
   it('invalidates the compliance report on ComplianceChanged', () => {
@@ -79,7 +92,7 @@ describe('useServerNotifications', () => {
   it('ignores topics that no card has registered yet', () => {
     const { invalidate } = setup();
 
-    emit({ topic: 'DefenderChanged', maxSeverity: null });
+    emit({ topic: 'AutostartChanged', maxSeverity: null });
 
     expect(invalidate).not.toHaveBeenCalled();
   });

@@ -4,6 +4,8 @@ import type {
   ComplianceReportInfo,
   BootPerformanceInfo,
   BootPerformanceRequest,
+  DefenderStatusInfo,
+  DefenderThreatInfo,
   EventPage,
   EventQueryRequest,
   EventStats,
@@ -11,9 +13,11 @@ import type {
   FeatureInfo,
   MutationPage,
   MutationQueryRequest,
+  MutationResult,
   SafetyStatus,
   ServerInfo,
   ServerNotification,
+  StartDefenderScanRequest,
 } from './contracts.gen';
 import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
 
@@ -35,6 +39,14 @@ export interface ApiClient {
   runComplianceCheck(): Promise<ComplianceReportInfo>;
   /** 最近几次开机的耗时；日志不可读时 available 为 false */
   getBootPerformance(request: BootPerformanceRequest): Promise<BootPerformanceInfo>;
+  /** Defender 防护状态与壁垒发起的、正在进行的扫描 / 更新 */
+  getDefenderStatus(): Promise<DefenderStatusInfo>;
+  /** Defender 威胁记录（按检测时间倒序；不含文件路径，ADR-0009 §6） */
+  getDefenderThreats(): Promise<DefenderThreatInfo[]>;
+  /** 快速 / 全盘扫描（Operate）；立即返回，不等待扫描结束 */
+  startDefenderScan(request: StartDefenderScanRequest): Promise<MutationResult>;
+  /** 更新病毒库（Operate）；立即返回 */
+  updateDefenderSignatures(): Promise<MutationResult>;
   /** 经 UAC 启动 bulwark-cli 执行白名单中的管理员命令（ADR-0009 §5.2） */
   runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult>;
   /** 返回取消订阅函数 */

@@ -61,12 +61,12 @@ describe('shell.navigate in AppLayout', () => {
   });
 
   it('ignores external URLs and unknown routes', () => {
-    renderApp('/defender');
+    renderApp('/apps');
 
     navigateFromShell('https://evil.example/');
     navigateFromShell('//evil.example');
     navigateFromShell('/no-such-page');
 
-    expect(screen.getByText('病毒查杀：将在 M1/M2 中实现')).toBeInTheDocument();
+    expect(screen.getByText('程序管控：将在 M1/M2 中实现')).toBeInTheDocument();
   });
 });

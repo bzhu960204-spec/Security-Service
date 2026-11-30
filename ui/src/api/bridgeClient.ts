@@ -7,6 +7,8 @@ import {
   type ComplianceReportInfo,
   type BootPerformanceInfo,
   type BootPerformanceRequest,
+  type DefenderStatusInfo,
+  type DefenderThreatInfo,
   type EventPage,
   type EventQueryRequest,
   type EventSeverityLevel,
@@ -15,10 +17,12 @@ import {
   type FeatureInfo,
   type MutationPage,
   type MutationQueryRequest,
+  type MutationResult,
   type NotificationTopic,
   type SafetyStatus,
   type ServerInfo,
   type ServerNotification,
+  type StartDefenderScanRequest,
 } from './contracts.gen';
 import { ApiError } from './errors';
 import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
@@ -123,6 +127,23 @@ export class BridgeApiClient implements ApiClient {
 
   getBootPerformance(request: BootPerformanceRequest): Promise<BootPerformanceInfo> {
     return this.request<BootPerformanceInfo>('user.getBootPerformance', request);
+  }
+
+  getDefenderStatus(): Promise<DefenderStatusInfo> {
+    return this.request<DefenderStatusInfo>('user.getDefenderStatus');
+  }
+
+  getDefenderThreats(): Promise<DefenderThreatInfo[]> {
+    return this.request<DefenderThreatInfo[]>('user.getDefenderThreats');
+  }
+
+  // 只发送 kind：桥接器拒绝多余字段
+  startDefenderScan(request: StartDefenderScanRequest): Promise<MutationResult> {
+    return this.request<MutationResult>('user.startDefenderScan', { kind: request.kind });
+  }
+
+  updateDefenderSignatures(): Promise<MutationResult> {
+    return this.request<MutationResult>('user.updateDefenderSignatures');
   }
 
   runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult> {

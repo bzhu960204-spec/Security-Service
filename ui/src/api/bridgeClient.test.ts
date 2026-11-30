@@ -208,6 +208,20 @@ describe('BridgeApiClient', () => {
     await expect(report).resolves.toBeNull();
   });
 
+  it('maps the Defender methods and sends only the scan kind', () => {
+    void client.getDefenderStatus();
+    void client.getDefenderThreats();
+    void client.startDefenderScan({ kind: 'Full' });
+    void client.updateDefenderSignatures();
+
+    expect(webview.sent[0]).toMatchObject({ method: 'user.getDefenderStatus', params: {} });
+    expect(webview.sent[1]).toMatchObject({ method: 'user.getDefenderThreats', params: {} });
+    expect(webview.sent[2]).toEqual(
+      expect.objectContaining({ method: 'user.startDefenderScan', params: { kind: 'Full' } }),
+    );
+    expect(webview.sent[3]).toMatchObject({ method: 'user.updateDefenderSignatures', params: {} });
+  });
+
   it('sends runAdminCommand as shell.runAdminCommand without a timeout', async () => {
     vi.useFakeTimers();
     const request = {
