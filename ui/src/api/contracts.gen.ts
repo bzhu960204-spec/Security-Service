@@ -112,13 +112,22 @@ export interface DefenderStatusInfo {
   currentUpdate: DefenderOperationInfo | null;
 }
 
-export interface DefenderThreatInfo {
+export interface DefenderThreatDetailInfo {
   threatId: number;
   threatName: string;
   severityId: number;
   detectedAt: string;
   actionTaken: string | null;
   resources: string[];
+  isActive: boolean;
+}
+
+export interface DefenderThreatInfo {
+  threatId: number;
+  threatName: string;
+  severityId: number;
+  detectedAt: string;
+  actionTaken: string | null;
   isActive: boolean;
 }
 
@@ -295,7 +304,8 @@ export interface SetFeatureModeRequest {
   mode: FeatureMode;
 }
 
+export type SignatureStatusValue = 'Signed' | 'Unsigned' | 'Invalid' | 'FileNotFound' | 'Unknown';
+
 export interface StartDefenderScanRequest {
   kind: DefenderScanKind;
 }
-export type SignatureStatusValue = 'Signed' | 'Unsigned' | 'Invalid' | 'FileNotFound' | 'Unknown';
