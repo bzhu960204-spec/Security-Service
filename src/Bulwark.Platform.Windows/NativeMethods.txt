@@ -26,3 +26,5 @@ CreateFile
 GetFileInformationByHandle
 CreateHardLink
 SetFileSecurity
+GetFinalPathNameByHandle
+WIN32_ERROR

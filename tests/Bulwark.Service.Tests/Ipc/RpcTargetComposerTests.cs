@@ -35,6 +35,11 @@ public sealed class RpcTargetComposerTests
             .AddSingleton(Substitute.For<Core.Events.IEventPublisher>())
             .AddSingleton(Substitute.For<Core.Settings.ISettingsStore>())
             .AddSingleton<Service.Compliance.ComplianceService>()
+            .AddSingleton(Substitute.For<Core.Defender.IDefenderClient>())
+            .AddSingleton(Substitute.For<Core.Defender.IDefenderOperationRunner>())
+            .AddSingleton(Substitute.For<Core.Safety.IMutationGate>())
+            .AddSingleton(Substitute.For<Platform.Windows.FileSystem.ILocalDirectoryInspector>())
+            .AddSingleton<Service.Defender.DefenderApi>()
             .AddLogging()
             .BuildServiceProvider();
     }

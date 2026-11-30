@@ -6,6 +6,7 @@ using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Events;
 using Bulwark.Core.Safety;
 using Bulwark.Service.Compliance;
+using Bulwark.Service.Defender;
 using Bulwark.Service.Events;
 using Bulwark.Service.Features;
 using Bulwark.Service.Safety;
@@ -15,7 +16,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Bulwark.Service.Ipc;
 
-/// <summary>用户接口：只读。参数在服务端完整校验（ADR-0006 §6）；不返回 DataJson、ActorSid 和原始异常消息。</summary>
+/// <summary>
+/// 用户接口：只读，以及 ADR-0009 §6 登记的 Operate 请求（发起扫描、更新病毒库，经闸门、限频、写审计）。
+/// 参数在服务端完整校验（ADR-0006 §6）；不返回 DataJson、ActorSid 和原始异常消息。
+/// </summary>
 internal sealed partial class UserApiTarget(
     CallerContext caller,
     IHostEnvironment environment,
@@ -27,6 +31,7 @@ internal sealed partial class UserApiTarget(
     IEventStore events,
     IMutationStore mutations,
     ComplianceService compliance,
+    DefenderApi defender,
     ICorrelationContext correlation,
     TimeProvider timeProvider,
     ILogger<UserApiTarget> logger) : IUserApi
@@ -164,6 +169,25 @@ internal sealed partial class UserApiTarget(
         var report = await compliance.RunAsync("user", cancellationToken);
         return ComplianceContractMapper.ToContract(report);
     }
+
+    public Task<DefenderStatusInfo> GetDefenderStatusAsync(CancellationToken cancellationToken) =>
+        defender.GetStatusAsync(cancellationToken);
+
+    public Task<IReadOnlyList<DefenderThreatInfo>> GetDefenderThreatsAsync(CancellationToken cancellationToken) =>
+        defender.GetThreatsAsync(cancellationToken);
+
+    public Task<MutationResult> StartDefenderScanAsync(StartDefenderScanRequest request, CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            throw RpcErrors.InvalidArgument("缺少请求参数。");
+        }
+
+        return defender.StartScanAsync(caller, request.Kind, cancellationToken);
+    }
+
+    public Task<MutationResult> UpdateDefenderSignaturesAsync(CancellationToken cancellationToken) =>
+        defender.UpdateSignaturesAsync(caller, cancellationToken);
 
     private async Task AuditRunComplianceCheckAsync()
     {

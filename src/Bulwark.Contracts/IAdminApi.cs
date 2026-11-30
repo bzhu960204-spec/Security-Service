@@ -20,4 +20,10 @@ public interface IAdminApi
 
     /// <summary>经改动闸门撤销一条改动记录（ADR-0004 §4）。</summary>
     Task<MutationResult> RevertMutationAsync(RevertMutationRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 自定义路径扫描（ADR-0009 §5.2、§6）：服务端以自己的视角校验路径（本机磁盘上的普通目录），经改动闸门，立即返回。
+    /// 扫描进行中 → Conflict。
+    /// </summary>
+    Task<MutationResult> StartDefenderCustomScanAsync(CustomScanRequest request, CancellationToken cancellationToken);
 }
