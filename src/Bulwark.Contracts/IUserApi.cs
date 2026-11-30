@@ -27,4 +27,10 @@ public interface IUserApi
 
     /// <summary>立即运行一次合规检查（只读、按需，不受功能模式限制）。30 秒内只能运行一次，否则 RateLimited。</summary>
     Task<ComplianceReportInfo> RunComplianceCheckAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 整台机器（包括其他已登录用户）的自启动项及签名（ADR-0011 §1–§3）。按需只读，不受功能模式限制；
+    /// 结果缓存 30 秒（ADR-0009 §1.1）。
+    /// </summary>
+    Task<AutostartListInfo> GetAutostartEntriesAsync(CancellationToken cancellationToken);
 }
