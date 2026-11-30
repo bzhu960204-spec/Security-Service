@@ -333,6 +333,9 @@ public sealed class BridgeDispatcherTests
     [InlineData("user.getComplianceReport", "[]")]
     [InlineData("user.runComplianceCheck", "{\"checkId\":\"defender.realtime\"}")]
     [InlineData("user.runComplianceCheck", "1")]
+    [InlineData("user.getDefenderStatus", "{\"x\":1}")]
+    [InlineData("user.getDefenderThreats", "{\"includeResources\":true}")]
+    [InlineData("user.updateDefenderSignatures", "{\"force\":true}")]
     public async Task HandleAsync_NoParamsMethodWithNonEmptyParams_ReturnsInvalidArgument(string method, string paramsJson)
     {
         var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams(method, paramsJson), CancellationToken.None));
@@ -415,6 +418,106 @@ public sealed class BridgeDispatcherTests
     }
 
     [Theory]
+    [InlineData("user.getDefenderStatus")]
+    [InlineData("user.getDefenderThreats")]
+    [InlineData("user.startDefenderScan")]
+    [InlineData("user.updateDefenderSignatures")]
+    public void MethodNames_DefenderMethods_AreWhitelisted(string method)
+    {
+        Assert.Contains(method, CreateDispatcher().MethodNames);
+    }
+
+    [Fact]
+    public void MethodNames_NeverContainAdminMethods()
+    {
+        var methods = CreateDispatcher().MethodNames;
+
+        Assert.NotEmpty(methods);
+        Assert.All(methods, method =>
+        {
+            Assert.False(method.StartsWith("admin.", StringComparison.OrdinalIgnoreCase), method);
+            Assert.True(
+                method.StartsWith("user.", StringComparison.Ordinal) || method.StartsWith("shell.", StringComparison.Ordinal),
+                method);
+        });
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetDefenderStatus_ForwardsToUserApi()
+    {
+        _userApi.GetDefenderStatusAsync(Arg.Any<CancellationToken>()).Returns(new DefenderStatusInfo
+        {
+            Available = true,
+            AmRunningMode = "Normal",
+            AntivirusEnabled = true,
+            RealTimeProtectionEnabled = true,
+            BehaviorMonitorEnabled = false,
+            CurrentScan = new DefenderOperationInfo
+            {
+                Operation = DefenderOperationKind.QuickScan,
+                StartedAt = new DateTimeOffset(2026, 11, 30, 1, 0, 0, TimeSpan.Zero),
+            },
+        });
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.getDefenderStatus"), CancellationToken.None));
+
+        var result = response.GetProperty("result");
+        Assert.Equal("Normal", result.GetProperty("amRunningMode").GetString());
+        Assert.Equal("QuickScan", result.GetProperty("currentScan").GetProperty("operation").GetString());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("isTamperProtected").ValueKind);
+        await _userApi.Received(1).GetDefenderStatusAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetDefenderThreats_ForwardsToUserApi()
+    {
+        _userApi.GetDefenderThreatsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new DefenderThreatInfo
+            {
+                ThreatId = 7,
+                ThreatName = "Trojan:Win32/Example",
+                SeverityId = 4,
+                DetectedAt = new DateTimeOffset(2026, 11, 29, 1, 0, 0, TimeSpan.Zero),
+                ActionTaken = "已隔离",
+                IsActive = false,
+            },
+        ]);
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.getDefenderThreats"), CancellationToken.None));
+
+        var threat = response.GetProperty("result")[0];
+        Assert.Equal("Trojan:Win32/Example", threat.GetProperty("threatName").GetString());
+        Assert.False(threat.TryGetProperty("resources", out _));
+    }
+
+    [Theory]
+    [InlineData("{\"kind\":\"Quick\"}", DefenderScanKind.Quick)]
+    [InlineData("{\"kind\":\"Full\"}", DefenderScanKind.Full)]
+    public async Task HandleAsync_StartDefenderScanWithValidKind_PassesRequestToUserApi(string paramsJson, DefenderScanKind kind)
+    {
+        _userApi.StartDefenderScanAsync(Arg.Any<StartDefenderScanRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new MutationResult { Disposition = MutationDispositionValue.Applied, MutationId = 3, Message = "已开始扫描" });
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("user.startDefenderScan", paramsJson), CancellationToken.None));
+
+        Assert.Equal("Applied", response.GetProperty("result").GetProperty("disposition").GetString());
+        await _userApi.Received(1).StartDefenderScanAsync(new StartDefenderScanRequest { Kind = kind }, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_UpdateDefenderSignaturesConflict_ReturnsServerMessage()
+    {
+        _userApi.UpdateDefenderSignaturesAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new BulwarkRpcException(RpcErrorCodes.Conflict, "病毒库正在更新，请等更新结束后再试。"));
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.updateDefenderSignatures"), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.Conflict, ErrorCode(response));
+        Assert.Equal("病毒库正在更新，请等更新结束后再试。", response.GetProperty("error").GetProperty("message").GetString());
+    }
+
+    [Theory]
     [InlineData("user.queryEvents", null)]
     [InlineData("user.queryEvents", "null")]
     [InlineData("user.queryEvents", "[]")]
@@ -428,6 +531,12 @@ public sealed class BridgeDispatcherTests
     [InlineData("user.queryMutations", "{\"beforeId\":5,\"category\":\"audit\"}")]
     [InlineData("user.getBootPerformance", "{\"count\":\"10\"}")]
     [InlineData("user.getBootPerformance", "{\"count\":10,\"extra\":1}")]
+    [InlineData("user.startDefenderScan", null)]
+    [InlineData("user.startDefenderScan", "{}")]
+    [InlineData("user.startDefenderScan", "{\"kind\":\"Custom\"}")]
+    [InlineData("user.startDefenderScan", "{\"kind\":7}")]
+    [InlineData("user.startDefenderScan", "{\"kind\":null}")]
+    [InlineData("user.startDefenderScan", "{\"kind\":\"Quick\",\"path\":\"C:\\\\\"}")]
     [InlineData("shell.runAdminCommand", "{}")]
     [InlineData("shell.runAdminCommand", "{\"command\":\"Uninstall\"}")]
     [InlineData("shell.runAdminCommand", "{\"command\":\"Panic\",\"path\":\"C:\\\\\"}")]

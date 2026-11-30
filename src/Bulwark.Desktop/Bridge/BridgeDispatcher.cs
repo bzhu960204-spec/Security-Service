@@ -82,8 +82,23 @@ public sealed partial class BridgeDispatcher
                 await RequireUserApi().RunComplianceCheckAsync(cancellationToken).ConfigureAwait(false)),
             ["user.getBootPerformance"] = WithParams<BootPerformanceRequest>(async (request, cancellationToken) =>
                 await RequireUserApi().GetBootPerformanceAsync(request, cancellationToken).ConfigureAwait(false)),
+            ["user.getDefenderStatus"] = NoParams(async cancellationToken =>
+                await RequireUserApi().GetDefenderStatusAsync(cancellationToken).ConfigureAwait(false)),
+            ["user.getDefenderThreats"] = NoParams(async cancellationToken =>
+                await RequireUserApi().GetDefenderThreatsAsync(cancellationToken).ConfigureAwait(false)),
+
+            // ADR-0009 §6 登记的 Operate 请求；枚举也接受数字，未定义的值在这里就拒绝
+            ["user.startDefenderScan"] = WithParams<StartDefenderScanRequest>(async (request, cancellationToken) =>
+                await RequireUserApi().StartDefenderScanAsync(
+                    Enum.IsDefined(request.Kind) ? request : throw InvalidArgument(),
+                    cancellationToken).ConfigureAwait(false)),
+            ["user.updateDefenderSignatures"] = NoParams(async cancellationToken =>
+                await RequireUserApi().UpdateDefenderSignaturesAsync(cancellationToken).ConfigureAwait(false)),
         };
     }
+
+    /// <summary>白名单中的方法名（测试用）。</summary>
+    internal IReadOnlyCollection<string> MethodNames => _handlers.Keys;
 
     /// <summary>
     /// sourceUri：WebMessageReceived 的 Source；messageJson：WebMessageAsJson。

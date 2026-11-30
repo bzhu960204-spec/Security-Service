@@ -3,6 +3,7 @@ import { AppLayout } from './layout/AppLayout';
 import { menuEntries } from './layout/menu';
 import { AboutPage } from './pages/about/AboutPage';
 import { CompliancePage } from './pages/compliance/CompliancePage';
+import { DefenderPage } from './pages/defender/DefenderPage';
 import { EventsPage } from './pages/events/EventsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PerformancePage } from './pages/performance/PerformancePage';
@@ -15,6 +16,8 @@ function pageFor(path: string, label: string) {
       return <AboutPage />;
     case '/compliance':
       return <CompliancePage />;
+    case '/defender':
+      return <DefenderPage />;
     case '/events':
       return <EventsPage />;
     case '/settings':

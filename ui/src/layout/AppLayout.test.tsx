@@ -27,9 +27,9 @@ describe('AppLayout', () => {
   });
 
   it('shows the placeholder text for a page that is not implemented yet', () => {
-    const { getByText } = renderApp('/defender');
+    const { getByText } = renderApp('/apps');
 
-    expect(getByText('病毒查杀：将在 M1/M2 中实现')).toBeInTheDocument();
+    expect(getByText('程序管控：将在 M1/M2 中实现')).toBeInTheDocument();
   });
 
   it('shows the 404 page with a link back to the overview for unknown routes', () => {

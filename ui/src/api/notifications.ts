@@ -11,7 +11,8 @@ import type { NotificationTopic } from './contracts.gen';
 export const topicQueryKeys: Partial<Record<NotificationTopic, readonly QueryKey[]>> = {
   SafetyChanged: [['safetyStatus']],
   FeaturesChanged: [['features']],
-  EventsAppended: [['events'], ['eventStats'], ['mutations']],
+  EventsAppended: [['events'], ['eventStats'], ['mutations'], ['defender', 'threats']],
+  DefenderChanged: [['defender']],
   ComplianceChanged: [['compliance']],
 };
 
