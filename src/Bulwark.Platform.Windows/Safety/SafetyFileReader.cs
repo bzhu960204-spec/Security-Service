@@ -1,7 +1,6 @@
 using System.Text.Json;
 
 using Bulwark.Core.Safety;
-using Bulwark.Platform.Windows.FileSystem;
 
 namespace Bulwark.Platform.Windows.Safety;
 
@@ -20,7 +19,12 @@ public static class SafetyFileReader
         var configDirectory = Path.GetFullPath(machineConfigDirectory);
         var path = Path.Combine(configDirectory, FileName);
 
-        if (ReparsePoints.TryGetAttributes(path) is null)
+        if (!TrustedPathInspector.TryProbe(path, out var existing))
+        {
+            return new SafetyFileResult(null, "不受信任：无法读取 safety.json", IgnoredAsUntrusted: true, Invalid: false);
+        }
+
+        if (existing is null)
         {
             return new SafetyFileResult(null, "文件不存在", IgnoredAsUntrusted: false, Invalid: false);
         }

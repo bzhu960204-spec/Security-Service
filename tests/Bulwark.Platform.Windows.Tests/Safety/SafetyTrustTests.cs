@@ -206,6 +206,50 @@ public sealed class SafetyTrustTests
         Assert.Equal(SafetyCeiling.Off, SafetyCeilingResolver.Resolve(collected.Inputs).Ceiling);
     }
 
+    [Fact]
+    public void UnreadableConfigDirectory_FailsTowardLowerCeilingInsteadOfThrowing()
+    {
+        // T0.11 R4：无法读取安全上限的输入时不能让服务启动失败，而是按更严格的结果处理（ADR-0006 §1）
+        using var temp = TempDirectory.Create();
+        using var current = WindowsIdentity.GetCurrent();
+        var user = current.User ?? throw new InvalidOperationException("Current identity has no user SID.");
+        // 创建时就带上“拒绝列出”：之后用 SetAccessControl 修改目录会向子项传播，而传播本身需要列出目录
+        var directorySecurity = new DirectorySecurity();
+        directorySecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        directorySecurity.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.ListDirectory, AccessControlType.Deny));
+        directorySecurity.AddAccessRule(new FileSystemAccessRule(
+            user, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        var config = new DirectoryInfo(Path.Combine(temp.Path, "config"));
+        config.Create(directorySecurity);
+        var file = Path.Combine(config.FullName, SafetyFileReader.FileName);
+        var flagFile = Path.Combine(config.FullName, PanicFlag.FileName);
+        File.WriteAllText(file, "{\"safetyCeiling\":\"Full\"}");
+        File.WriteAllText(flagFile, "x");
+        // 父目录不允许列出，文件本身也不允许读属性：两条途径都读不到
+        DenyReadAttributes(file, user);
+        DenyReadAttributes(flagFile, user);
+        var flag = new PanicFlag(config.FullName);
+        try
+        {
+            var read = SafetyFileReader.Read(config.FullName);
+            var flagExists = flag.Exists();
+            var collected = new SafetyInputsCollector(flag, new DictionaryEnvironment([])).Collect(config.FullName, dataRootUntrusted: false);
+
+            Assert.Null(read.Ceiling);
+            Assert.True(read.IgnoredAsUntrusted);
+            Assert.True(flagExists);
+            Assert.Equal(SafetyCeiling.Off, SafetyCeilingResolver.Resolve(collected.Inputs).Ceiling);
+        }
+        finally
+        {
+            // 按完整路径删除不需要列出目录
+            File.Delete(file);
+            File.Delete(flagFile);
+            config.Delete();
+        }
+    }
+
     // ---------- 需要已提权（只改动测试自己创建的临时目录） ----------
 
     [Fact]
@@ -293,6 +337,14 @@ public sealed class SafetyTrustTests
 
         Assert.Equal("victim", File.ReadAllText(victim));
         Assert.False(flag.Exists());
+    }
+
+    private static void DenyReadAttributes(string file, SecurityIdentifier user)
+    {
+        var info = new FileInfo(file);
+        var security = info.GetAccessControl();
+        security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.ReadAttributes, AccessControlType.Deny));
+        info.SetAccessControl(security);
     }
 
     private static FileSecurity HardenedFileSecurity()

@@ -21,8 +21,11 @@ public sealed class PanicFlag : IPanicFlagStore
         _path = Path.Combine(_directory, FileName);
     }
 
-    /// <summary>不做信任检查：只要存在（包括链接）就生效，降低上限不需要信任。</summary>
-    public bool Exists() => ReparsePoints.TryGetAttributes(_path) is not null;
+    /// <summary>
+    /// 不做信任检查：只要存在（包括链接）就生效，降低上限不需要信任。
+    /// 无法确认（例如无权读取 config 目录）时按存在处理：不确定时不改系统（ADR-0006 §1）。
+    /// </summary>
+    public bool Exists() => !TrustedPathInspector.TryProbe(_path, out var attributes) || attributes is not null;
 
     /// <summary>
     /// 只新建，不覆盖：服务以 SYSTEM 运行，覆盖一个可能被预先替换成链接的文件等于任意写。
@@ -30,7 +33,8 @@ public sealed class PanicFlag : IPanicFlagStore
     /// </summary>
     public void Write(string? reason, DateTimeOffset at)
     {
-        if (Exists())
+        // 不能用 Exists()：无法确认时它按“存在”处理，这里会变成静默不写
+        if (ReparsePoints.TryGetAttributes(_path) is not null)
         {
             return;
         }
