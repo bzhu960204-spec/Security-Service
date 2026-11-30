@@ -2,3 +2,5 @@
 *.cs text eol=crlf
 *.cmd text eol=crlf
 *.sh text eol=lf
+# Sysmon recommended config: SHA-256 is compared with Sysmon event 16, keep committed bytes unchanged (T1.10)
+assets/sysmon/*.xml -text
