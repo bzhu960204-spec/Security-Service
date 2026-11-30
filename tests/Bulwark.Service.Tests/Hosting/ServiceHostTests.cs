@@ -1,6 +1,7 @@
 using Bulwark.Core;
 using Bulwark.Core.Hosting;
 using Bulwark.Platform.Windows.Hosting;
+using Bulwark.Service.Features;
 using Bulwark.Service.Hosting;
 using Bulwark.Service.Ipc;
 using Bulwark.Service.Tests.Ipc;
@@ -35,6 +36,8 @@ public sealed class ServiceHostTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
             await host.StartAsync(timeout.Token);
+            // .NET 10：BackgroundService 的 ExecuteAsync 整体在后台任务上运行，立即停止可能赶在功能宿主记录启动日志之前
+            await host.Services.GetRequiredService<FeatureSupervisor>().Started.WaitAsync(timeout.Token);
             await host.StopAsync(timeout.Token);
         }
 
