@@ -35,6 +35,8 @@ public sealed class RpcTargetComposerTests
             .AddSingleton(Substitute.For<Core.Events.IEventPublisher>())
             .AddSingleton(Substitute.For<Core.Settings.ISettingsStore>())
             .AddSingleton<Service.Compliance.ComplianceService>()
+            .AddSingleton(Substitute.For<Core.Boot.IBootPerformanceReader>())
+            .AddSingleton<Service.Boot.BootQueryService>()
             .AddLogging()
             .BuildServiceProvider();
     }
