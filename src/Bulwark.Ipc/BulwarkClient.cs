@@ -32,7 +32,7 @@ public static class BulwarkClient
                 ServerIdentityVerifier.Verify(pipe.SafePipeHandle);
             }
 
-            return CreateConnection(pipe, options.Channel);
+            return CreateConnection(pipe, options.Channel, options.Callbacks);
         }
         catch
         {
@@ -61,7 +61,7 @@ public static class BulwarkClient
         }
     }
 
-    private static BulwarkConnection CreateConnection(NamedPipeClientStream pipe, PipeChannel channel)
+    private static BulwarkConnection CreateConnection(NamedPipeClientStream pipe, PipeChannel channel, IClientCallbacks? callbacks)
     {
         var rpc = new BulwarkClientRpc(new HeaderDelimitedMessageHandler(pipe, BulwarkJson.CreateFormatter()));
         try
@@ -76,6 +76,15 @@ public static class BulwarkClient
                     MethodNameTransform = RpcMethodNames.Transform(RpcMethodNames.AdminPrefix),
                 }))
                 : null;
+
+            // 与服务端相同：按接口注册，只暴露接口成员（ADR-0003 §4、ADR-0009 §4）
+            if (callbacks is not null)
+            {
+                rpc.AddLocalRpcTarget(typeof(IClientCallbacks), callbacks, new JsonRpcTargetOptions
+                {
+                    MethodNameTransform = RpcMethodNames.Transform(RpcMethodNames.ClientPrefix),
+                });
+            }
 
             rpc.StartListening();
             return new BulwarkConnection(rpc, pipe, user, admin);

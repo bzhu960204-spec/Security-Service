@@ -1,15 +1,45 @@
 import type { WebViewLike } from '../types/webview';
 import type { ApiClient } from './client';
-import { RpcErrorCodes, type SafetyStatus, type ServerInfo } from './contracts.gen';
+import {
+  RpcErrorCodes,
+  type AdminCommandRequest,
+  type AdminCommandResult,
+  type EventPage,
+  type EventQueryRequest,
+  type EventSeverityLevel,
+  type EventStats,
+  type EventStatsRequest,
+  type FeatureInfo,
+  type MutationPage,
+  type MutationQueryRequest,
+  type NotificationTopic,
+  type SafetyStatus,
+  type ServerInfo,
+  type ServerNotification,
+} from './contracts.gen';
 import { ApiError } from './errors';
 import type { ConnectionState, ShellInfo } from './shell';
 
 const requestTimeoutMs = 30_000;
 
+// 管理员命令要等待用户在 UAC 中确认，且 Cli 自己有超时：不在网页侧限时（ADR-0009 §5.2）
+const noTimeout = 0;
+
+const notificationTopics: readonly NotificationTopic[] = [
+  'EventsAppended',
+  'SafetyChanged',
+  'FeaturesChanged',
+  'DefenderChanged',
+  'ComplianceChanged',
+  'AutostartChanged',
+];
+
+const severityLevels: readonly EventSeverityLevel[] = ['Info', 'Warning', 'Critical'];
+
 interface PendingRequest {
   resolve: (value: unknown) => void;
   reject: (reason: ApiError) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -32,6 +62,7 @@ export class BridgeApiClient implements ApiClient {
   private readonly timeoutMs: number;
   private readonly pending = new Map<string, PendingRequest>();
   private readonly connectionListeners = new Set<(state: ConnectionState) => void>();
+  private readonly notificationListeners = new Set<(notification: ServerNotification) => void>();
 
   constructor(webview: WebViewLike, timeoutMs: number = requestTimeoutMs) {
     this.webview = webview;
@@ -51,10 +82,37 @@ export class BridgeApiClient implements ApiClient {
     return this.request<SafetyStatus>('user.getSafetyStatus');
   }
 
+  getFeatures(): Promise<FeatureInfo[]> {
+    return this.request<FeatureInfo[]>('user.getFeatures');
+  }
+
+  queryEvents(request: EventQueryRequest): Promise<EventPage> {
+    return this.request<EventPage>('user.queryEvents', request);
+  }
+
+  getEventStats(request: EventStatsRequest): Promise<EventStats> {
+    return this.request<EventStats>('user.getEventStats', request);
+  }
+
+  queryMutations(request: MutationQueryRequest): Promise<MutationPage> {
+    return this.request<MutationPage>('user.queryMutations', request);
+  }
+
+  runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult> {
+    return this.request<AdminCommandResult>('shell.runAdminCommand', request, noTimeout);
+  }
+
   onConnectionChanged(listener: (state: ConnectionState) => void): () => void {
     this.connectionListeners.add(listener);
     return () => {
       this.connectionListeners.delete(listener);
+    };
+  }
+
+  onServerNotification(listener: (notification: ServerNotification) => void): () => void {
+    this.notificationListeners.add(listener);
+    return () => {
+      this.notificationListeners.delete(listener);
     };
   }
 
@@ -65,15 +123,20 @@ export class BridgeApiClient implements ApiClient {
     }
     this.pending.clear();
     this.connectionListeners.clear();
+    this.notificationListeners.clear();
   }
 
-  private request<T>(method: string, params: unknown = {}): Promise<T> {
+  /** timeoutMs 为 0 表示不限时 */
+  private request<T>(method: string, params: unknown = {}, timeoutMs = this.timeoutMs): Promise<T> {
     const id = crypto.randomUUID();
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new ApiError(RpcErrorCodes.Timeout, '请求超时', null));
-      }, this.timeoutMs);
+      const timer =
+        timeoutMs > 0
+          ? setTimeout(() => {
+              this.pending.delete(id);
+              reject(new ApiError(RpcErrorCodes.Timeout, '请求超时', null));
+            }, timeoutMs)
+          : undefined;
       this.pending.set(id, { resolve: (value) => resolve(value as T), reject, timer });
       this.webview.postMessage({ type: 'request', id, method, params });
     });
@@ -111,6 +174,28 @@ export class BridgeApiClient implements ApiClient {
           listener(state);
         }
       }
+      return;
+    }
+
+    if (message.type === 'event' && message.name === 'server.notification') {
+      const notification = toServerNotification(message.payload);
+      if (notification) {
+        for (const listener of [...this.notificationListeners]) {
+          listener(notification);
+        }
+      }
     }
   };
+}
+
+function toServerNotification(payload: unknown): ServerNotification | null {
+  if (!isRecord(payload)) {
+    return null;
+  }
+  const topic = notificationTopics.find((t) => t === payload.topic);
+  if (!topic) {
+    return null;
+  }
+  const maxSeverity = severityLevels.find((s) => s === payload.maxSeverity) ?? null;
+  return { topic, maxSeverity };
 }

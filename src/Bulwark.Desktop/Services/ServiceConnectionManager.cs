@@ -50,7 +50,7 @@ public sealed partial class ServiceConnectionManager : IAsyncDisposable
             throw new ArgumentException("Desktop may only connect to the user pipe.", nameof(options));
         }
 
-        _options = options;
+        _options = options with { Callbacks = new CallbackSink(this) };
         _timeProvider = timeProvider;
         _logger = logger;
         _connectAsync = connectAsync;
@@ -66,6 +66,9 @@ public sealed partial class ServiceConnectionManager : IAsyncDisposable
 
     /// <summary>在后台线程上触发。</summary>
     public event EventHandler<ConnectionChangedEventArgs>? ConnectionChanged;
+
+    /// <summary>服务端推送（ADR-0009 §4）；在 RPC 线程上触发，处理函数不得阻塞。</summary>
+    public event EventHandler<ServerNotificationEventArgs>? ServerNotificationReceived;
 
     /// <summary>启动后台连接循环；只能调用一次。</summary>
     public void Start()
@@ -231,4 +234,18 @@ public sealed partial class ServiceConnectionManager : IAsyncDisposable
     private partial void LogLoopFailed(Exception exception);
 
     private sealed record ConnectionState(bool Connected, string? Reason);
+
+    /// <summary>登记到客户端连接上的回调（只暴露 IClientCallbacks 的成员），把推送转为 C# 事件。</summary>
+    private sealed class CallbackSink(ServiceConnectionManager owner) : IClientCallbacks
+    {
+        public Task OnServerNotificationAsync(ServerNotification notification)
+        {
+            if (notification is not null)
+            {
+                owner.ServerNotificationReceived?.Invoke(owner, new ServerNotificationEventArgs(notification));
+            }
+
+            return Task.CompletedTask;
+        }
+    }
 }

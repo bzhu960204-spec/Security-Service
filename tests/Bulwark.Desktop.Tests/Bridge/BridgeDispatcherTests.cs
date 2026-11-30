@@ -41,6 +41,12 @@ public sealed class BridgeDispatcherTests
     private static string Request(string method, string id = "req-1") =>
         JsonSerializer.Serialize(new { type = "request", id, method, @params = new { } });
 
+    // paramsJson 为 null 时不带 params 字段
+    private static string RequestWithParams(string method, string? paramsJson) =>
+        paramsJson is null
+            ? $"{{\"type\":\"request\",\"id\":\"req-1\",\"method\":\"{method}\"}}"
+            : $"{{\"type\":\"request\",\"id\":\"req-1\",\"method\":\"{method}\",\"params\":{paramsJson}}}";
+
     private static JsonElement Parse(string? json)
     {
         Assert.NotNull(json);
@@ -191,11 +197,14 @@ public sealed class BridgeDispatcherTests
 
     [Theory]
     [InlineData("admin.anything")]
+    [InlineData("admin.setFeatureMode")]
+    [InlineData("admin.panic")]
     [InlineData("user.unknown")]
     [InlineData("user.whoAmI")]
+    [InlineData("user.runComplianceCheck")]
     [InlineData("user.getServerInfo ")]
     [InlineData("USER.GETSERVERINFO")]
-    [InlineData("shell.runAdminCommand")]
+    [InlineData("shell.runadmincommand")]
     [InlineData("")]
     public async Task HandleAsync_MethodNotOnWhitelist_ReturnsMethodNotAllowed(string method)
     {
@@ -296,6 +305,177 @@ public sealed class BridgeDispatcherTests
     public void Constructor_InvalidAllowedOrigin_Throws()
     {
         Assert.Throws<ArgumentException>(() => new BridgeDispatcher(new BridgeOptions("not a uri"), _backend, _logger));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task HandleAsync_NoParamsMethodWithMissingNullOrEmptyParams_IsHandled(string? paramsJson)
+    {
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("user.getServerInfo", paramsJson), CancellationToken.None));
+
+        Assert.Equal("0.1.0", response.GetProperty("result").GetProperty("productVersion").GetString());
+    }
+
+    [Theory]
+    [InlineData("user.getServerInfo", "{\"x\":1}")]
+    [InlineData("user.getSafetyStatus", "{\"limit\":10}")]
+    [InlineData("user.getFeatures", "[]")]
+    [InlineData("user.getFeatures", "1")]
+    [InlineData("shell.getInfo", "\"x\"")]
+    [InlineData("shell.getInfo", "true")]
+    public async Task HandleAsync_NoParamsMethodWithNonEmptyParams_ReturnsInvalidArgument(string method, string paramsJson)
+    {
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams(method, paramsJson), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.InvalidArgument, ErrorCode(response));
+        Assert.Equal("req-1", response.GetProperty("id").GetString());
+        await _userApi.DidNotReceive().GetServerInfoAsync(Arg.Any<CancellationToken>());
+        await _userApi.DidNotReceive().GetSafetyStatusAsync(Arg.Any<CancellationToken>());
+        await _userApi.DidNotReceive().GetFeaturesAsync(Arg.Any<CancellationToken>());
+        _backend.DidNotReceive().GetShellInfo();
+    }
+
+    [Theory]
+    [InlineData("user.queryEvents", null)]
+    [InlineData("user.queryEvents", "null")]
+    [InlineData("user.queryEvents", "[]")]
+    [InlineData("user.queryEvents", "{\"limit\":10,\"extra\":1}")]
+    [InlineData("user.queryEvents", "{\"limit\":\"10\"}")]
+    [InlineData("user.queryEvents", "{\"minSeverity\":\"Severe\"}")]
+    [InlineData("user.queryEvents", "{\"from\":\"yesterday\"}")]
+    [InlineData("user.getEventStats", "{}")]
+    [InlineData("user.getEventStats", "{\"from\":null}")]
+    [InlineData("user.queryMutations", "{\"beforeId\":1.5}")]
+    [InlineData("user.queryMutations", "{\"beforeId\":5,\"category\":\"audit\"}")]
+    [InlineData("shell.runAdminCommand", "{}")]
+    [InlineData("shell.runAdminCommand", "{\"command\":\"Uninstall\"}")]
+    [InlineData("shell.runAdminCommand", "{\"command\":\"Panic\",\"path\":\"C:\\\\\"}")]
+    [InlineData("shell.runAdminCommand", "{\"command\":\"RevertMutation\",\"mutationId\":\"1\"}")]
+    public async Task HandleAsync_ParamsMethodWithInvalidParams_ReturnsInvalidArgumentWithoutCallingBackend(string method, string? paramsJson)
+    {
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams(method, paramsJson), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.InvalidArgument, ErrorCode(response));
+        Assert.Empty(_userApi.ReceivedCalls());
+        await _backend.DidNotReceive().RunAdminCommandAsync(Arg.Any<AdminCommandRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_QueryEventsWithValidParams_PassesRequestToUserApi()
+    {
+        _userApi.QueryEventsAsync(Arg.Any<EventQueryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EventPage { Items = [], NextBeforeId = null });
+        const string paramsJson =
+            "{\"from\":\"2026-11-01T00:00:00Z\",\"to\":null,\"category\":\"audit\",\"minSeverity\":\"Warning\",\"beforeId\":10,\"limit\":20}";
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("user.queryEvents", paramsJson), CancellationToken.None));
+
+        Assert.Equal(0, response.GetProperty("result").GetProperty("items").GetArrayLength());
+        await _userApi.Received(1).QueryEventsAsync(
+            new EventQueryRequest
+            {
+                From = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero),
+                Category = "audit",
+                MinSeverity = EventSeverityLevel.Warning,
+                BeforeId = 10,
+                Limit = 20,
+            },
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetEventStatsAndQueryMutations_PassRequestsToUserApi()
+    {
+        _userApi.GetEventStatsAsync(Arg.Any<EventStatsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EventStats { Total = 3, ByCategory = new Dictionary<string, long>(), Info = 1, Warning = 1, Critical = 1 });
+        _userApi.QueryMutationsAsync(Arg.Any<MutationQueryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new MutationPage { Items = [], NextBeforeId = null });
+        var dispatcher = CreateDispatcher();
+
+        var stats = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("user.getEventStats", "{\"from\":\"2026-11-29T00:00:00Z\"}"), CancellationToken.None));
+        var mutations = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("user.queryMutations", "{\"beforeId\":7,\"limit\":30}"), CancellationToken.None));
+
+        Assert.Equal(3, stats.GetProperty("result").GetProperty("total").GetInt64());
+        Assert.True(mutations.TryGetProperty("result", out _));
+        await _userApi.Received(1).GetEventStatsAsync(
+            new EventStatsRequest { From = new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero) },
+            Arg.Any<CancellationToken>());
+        await _userApi.Received(1).QueryMutationsAsync(new MutationQueryRequest { BeforeId = 7, Limit = 30 }, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetFeatures_ReturnsFeaturesWithEnumsAsStrings()
+    {
+        _userApi.GetFeaturesAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new FeatureInfo
+            {
+                Id = "autostart.guard",
+                DisplayName = "自启动守护",
+                Description = "监控与回滚",
+                ConfiguredMode = FeatureMode.Enforce,
+                EffectiveMode = FeatureMode.Audit,
+                HasRunner = true,
+                State = FeatureState.Running,
+                ConsecutiveFailures = 0,
+            },
+        ]);
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.getFeatures"), CancellationToken.None));
+
+        var feature = response.GetProperty("result")[0];
+        Assert.Equal("autostart.guard", feature.GetProperty("id").GetString());
+        Assert.Equal("Enforce", feature.GetProperty("configuredMode").GetString());
+        Assert.Equal("Audit", feature.GetProperty("effectiveMode").GetString());
+    }
+
+    [Fact]
+    public async Task HandleAsync_RunAdminCommand_PassesRequestToBackendAndReturnsResult()
+    {
+        _backend.RunAdminCommandAsync(Arg.Any<AdminCommandRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new AdminCommandResult { Outcome = AdminCommandOutcome.Cancelled, ExitCode = -1 });
+        const string paramsJson = "{\"command\":\"SetFeatureMode\",\"feature\":\"autostart.guard\",\"mode\":\"Enforce\",\"checkId\":null}";
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("shell.runAdminCommand", paramsJson), CancellationToken.None));
+
+        var result = response.GetProperty("result");
+        Assert.Equal("Cancelled", result.GetProperty("outcome").GetString());
+        Assert.Equal(-1, result.GetProperty("exitCode").GetInt32());
+        await _backend.Received(1).RunAdminCommandAsync(
+            new AdminCommandRequest { Command = AdminCommand.SetFeatureMode, Feature = "autostart.guard", Mode = FeatureMode.Enforce },
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_RunAdminCommandConflict_ReturnsConflictError()
+    {
+        _backend.RunAdminCommandAsync(Arg.Any<AdminCommandRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new BulwarkRpcException(RpcErrorCodes.Conflict, "另一个管理员操作正在进行，请等待它完成。"));
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("shell.runAdminCommand", "{\"command\":\"Panic\"}"), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.Conflict, ErrorCode(response));
+    }
+
+    [Fact]
+    public void CreateServerNotificationEvent_ProducesServerNotificationEventWithTopicAndSeverity()
+    {
+        var dispatcher = CreateDispatcher();
+
+        var withSeverity = Parse(dispatcher.CreateServerNotificationEvent(
+            new ServerNotification { Topic = NotificationTopic.EventsAppended, MaxSeverity = EventSeverityLevel.Warning }));
+        var withoutSeverity = Parse(dispatcher.CreateServerNotificationEvent(
+            new ServerNotification { Topic = NotificationTopic.SafetyChanged }));
+
+        Assert.Equal("event", withSeverity.GetProperty("type").GetString());
+        Assert.Equal("server.notification", withSeverity.GetProperty("name").GetString());
+        Assert.Equal("EventsAppended", withSeverity.GetProperty("payload").GetProperty("topic").GetString());
+        Assert.Equal("Warning", withSeverity.GetProperty("payload").GetProperty("maxSeverity").GetString());
+        Assert.Equal("SafetyChanged", withoutSeverity.GetProperty("payload").GetProperty("topic").GetString());
+        Assert.Equal(JsonValueKind.Null, withoutSeverity.GetProperty("payload").GetProperty("maxSeverity").ValueKind);
+        Assert.Equal(2, withSeverity.GetProperty("payload").EnumerateObject().Count());
     }
 
     // 用 ASCII 填充把请求补到恰好 targetBytes 个 UTF-8 字节

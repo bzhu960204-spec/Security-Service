@@ -3,6 +3,8 @@ import type { SafetySource } from '../../api/contracts.gen';
 import { ApiError } from '../../api/errors';
 import { useSafetyStatus } from '../../hooks/useSafetyStatus';
 import { ceilingColors, ceilingLabels, sourceLabel } from '../../safety/safetyText';
+import { FeaturesCard } from './FeaturesCard';
+import { MutationsCard } from './MutationsCard';
 
 const columns = [
   {
@@ -21,8 +23,18 @@ const columns = [
   { title: '说明', dataIndex: 'detail', key: 'detail' },
 ];
 
-/** 设置页：M0 只有只读的“安全上限”卡片（T0.12）。 */
+/** 设置页：安全上限（T0.12）、功能与改动记录（T1.19）。 */
 export function SettingsPage() {
+  return (
+    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
+      <SafetyCard />
+      <FeaturesCard />
+      <MutationsCard />
+    </Space>
+  );
+}
+
+function SafetyCard() {
   const status = useSafetyStatus();
 
   let content;

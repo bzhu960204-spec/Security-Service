@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Bulwark.Contracts;
 using Bulwark.Ipc;
@@ -15,13 +16,23 @@ namespace Bulwark.Desktop.Bridge;
 /// </summary>
 public sealed partial class BridgeDispatcher
 {
+    /// <summary>服务端推送转发给网页时的事件名（ADR-0009 §4）。</summary>
+    public const string ServerNotificationEventName = "server.notification";
+
     private const string RequestType = "request";
+    private const string InvalidArgumentMessage = "界面请求的参数无效。";
+
+    // 与 IPC 相同的选项，另外拒绝多余字段（ADR-0009 §5.1）
+    private static readonly JsonSerializerOptions ParamsOptions = new(BulwarkJson.Options)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
 
     private readonly Uri _allowedOrigin;
     private readonly int _maxMessageBytes;
     private readonly IBridgeBackend _backend;
     private readonly ILogger<BridgeDispatcher> _logger;
-    private readonly Dictionary<string, Func<CancellationToken, Task<object?>>> _handlers;
+    private readonly Dictionary<string, Func<JsonElement?, CancellationToken, Task<object?>>> _handlers;
 
     public BridgeDispatcher(BridgeOptions options, IBridgeBackend backend, ILogger<BridgeDispatcher> logger)
     {
@@ -38,13 +49,25 @@ public sealed partial class BridgeDispatcher
         _maxMessageBytes = options.MaxMessageBytes;
         _backend = backend;
         _logger = logger;
-        _handlers = new Dictionary<string, Func<CancellationToken, Task<object?>>>(StringComparer.Ordinal)
+
+        // 白名单：user.* 只转发到 IUserApi 的只读方法；IAdminApi 永远不在这里出现（ADR-0008 §4）
+        _handlers = new Dictionary<string, Func<JsonElement?, CancellationToken, Task<object?>>>(StringComparer.Ordinal)
         {
-            ["shell.getInfo"] = _ => Task.FromResult<object?>(_backend.GetShellInfo()),
-            ["user.getServerInfo"] = async cancellationToken =>
-                await RequireUserApi().GetServerInfoAsync(cancellationToken).ConfigureAwait(false),
-            ["user.getSafetyStatus"] = async cancellationToken =>
-                await RequireUserApi().GetSafetyStatusAsync(cancellationToken).ConfigureAwait(false),
+            ["shell.getInfo"] = NoParams(_ => Task.FromResult<object?>(_backend.GetShellInfo())),
+            ["shell.runAdminCommand"] = WithParams<AdminCommandRequest>(async (request, cancellationToken) =>
+                await _backend.RunAdminCommandAsync(request, cancellationToken).ConfigureAwait(false)),
+            ["user.getServerInfo"] = NoParams(async cancellationToken =>
+                await RequireUserApi().GetServerInfoAsync(cancellationToken).ConfigureAwait(false)),
+            ["user.getSafetyStatus"] = NoParams(async cancellationToken =>
+                await RequireUserApi().GetSafetyStatusAsync(cancellationToken).ConfigureAwait(false)),
+            ["user.getFeatures"] = NoParams(async cancellationToken =>
+                await RequireUserApi().GetFeaturesAsync(cancellationToken).ConfigureAwait(false)),
+            ["user.queryEvents"] = WithParams<EventQueryRequest>(async (request, cancellationToken) =>
+                await RequireUserApi().QueryEventsAsync(request, cancellationToken).ConfigureAwait(false)),
+            ["user.getEventStats"] = WithParams<EventStatsRequest>(async (request, cancellationToken) =>
+                await RequireUserApi().GetEventStatsAsync(request, cancellationToken).ConfigureAwait(false)),
+            ["user.queryMutations"] = WithParams<MutationQueryRequest>(async (request, cancellationToken) =>
+                await RequireUserApi().QueryMutationsAsync(request, cancellationToken).ConfigureAwait(false)),
         };
     }
 
@@ -66,7 +89,7 @@ public sealed partial class BridgeDispatcher
             return null;
         }
 
-        if (!TryParseRequest(messageJson, out var id, out var method))
+        if (!TryParseRequest(messageJson, out var id, out var method, out var parameters))
         {
             LogInvalidMessage();
             return null;
@@ -79,7 +102,7 @@ public sealed partial class BridgeDispatcher
                 return CreateError(id, RpcErrorCodes.MethodNotAllowed, "界面请求的操作不被允许。", null);
             }
 
-            var result = await handler(cancellationToken).ConfigureAwait(false);
+            var result = await handler(parameters, cancellationToken).ConfigureAwait(false);
             return JsonSerializer.Serialize(new SuccessResponse("response", id, result), BulwarkJson.Options);
         }
         catch (BulwarkRpcException ex)
@@ -103,16 +126,65 @@ public sealed partial class BridgeDispatcher
     public string CreateEvent(string name, object payload) =>
         JsonSerializer.Serialize(new EventMessage("event", name, payload), BulwarkJson.Options);
 
+    /// <summary>服务端推送 → 桥接事件 server.notification；payload 只有 topic 与 maxSeverity（推送只是提示，ADR-0009 §4）。</summary>
+    public string CreateServerNotificationEvent(ServerNotification notification)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        return CreateEvent(ServerNotificationEventName, new ServerNotificationPayload(notification.Topic, notification.MaxSeverity));
+    }
+
+    // 无参数方法：params 缺省、null 或 {} 才接受
+    private static Func<JsonElement?, CancellationToken, Task<object?>> NoParams(Func<CancellationToken, Task<object?>> handler) =>
+        (parameters, cancellationToken) =>
+        {
+            if (parameters is { } element
+                && element.ValueKind != JsonValueKind.Null
+                && (element.ValueKind != JsonValueKind.Object || element.EnumerateObject().Any()))
+            {
+                throw InvalidArgument();
+            }
+
+            return handler(cancellationToken);
+        };
+
+    // 有参数方法：反序列化为具体请求类型（多余字段、类型错误、缺必填一律拒绝），失败时不调用后端
+    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "任务卡规定的实例方法签名")]
+    private Func<JsonElement?, CancellationToken, Task<object?>> WithParams<TRequest>(Func<TRequest, CancellationToken, Task<object?>> handler)
+        where TRequest : class =>
+        (parameters, cancellationToken) =>
+        {
+            if (parameters is not { ValueKind: JsonValueKind.Object } element)
+            {
+                throw InvalidArgument();
+            }
+
+            TRequest? request;
+            try
+            {
+                request = element.Deserialize<TRequest>(ParamsOptions);
+            }
+            catch (JsonException ex)
+            {
+                throw InvalidArgument(ex);
+            }
+
+            return request is null ? throw InvalidArgument() : handler(request, cancellationToken);
+        };
+
+    private static BulwarkRpcException InvalidArgument(Exception? innerException = null) =>
+        new(RpcErrorCodes.InvalidArgument, InvalidArgumentMessage, innerException: innerException);
+
     private IUserApi RequireUserApi() =>
         _backend.UserApi ?? throw new BulwarkRpcException(RpcErrorCodes.ServiceUnavailable, "无法连接壁垒服务");
 
     // 只比较 scheme + host + port，不比较路径
     private bool IsAllowedOrigin(string? sourceUri) => OriginMatcher.Matches(_allowedOrigin, sourceUri);
 
-    private static bool TryParseRequest(string messageJson, out string id, out string method)
+    private static bool TryParseRequest(string messageJson, out string id, out string method, out JsonElement? parameters)
     {
         id = string.Empty;
         method = string.Empty;
+        parameters = null;
         try
         {
             using var document = JsonDocument.Parse(messageJson);
@@ -132,6 +204,12 @@ public sealed partial class BridgeDispatcher
             if (root.TryGetProperty("method", out var methodElement) && methodElement.ValueKind == JsonValueKind.String)
             {
                 method = methodElement.GetString() ?? string.Empty;
+            }
+
+            if (root.TryGetProperty("params", out var paramsElement))
+            {
+                // 文档随后释放，必须复制
+                parameters = paramsElement.Clone();
             }
 
             return true;
@@ -166,4 +244,6 @@ public sealed partial class BridgeDispatcher
     private sealed record BridgeError(int Code, string Message, string? CorrelationId);
 
     private sealed record EventMessage(string Type, string Name, object Payload);
+
+    private sealed record ServerNotificationPayload(NotificationTopic Topic, EventSeverityLevel? MaxSeverity);
 }

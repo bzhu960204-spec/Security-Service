@@ -47,6 +47,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Loaded += OnLoaded;
         _connection.ConnectionChanged += OnConnectionChanged;
+        _connection.ServerNotificationReceived += OnServerNotificationReceived;
     }
 
     /// <summary>应用退出时调用，之后关闭窗口不再被拦截为“隐藏”。</summary>
@@ -70,6 +71,7 @@ public sealed partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _connection.ConnectionChanged -= OnConnectionChanged;
+        _connection.ServerNotificationReceived -= OnServerNotificationReceived;
         _webView?.Dispose();
         base.OnClosed(e);
     }
@@ -186,6 +188,10 @@ public sealed partial class MainWindow : Window
 
     private void OnConnectionChanged(object? sender, ConnectionChangedEventArgs e) =>
         Dispatcher.InvokeAsync(() => PostConnectionEvent(e.Connected, e.Reason));
+
+    // 推送在 RPC 线程上到达；转到 UI 线程后再发给网页（ADR-0008 §4）
+    private void OnServerNotificationReceived(object? sender, ServerNotificationEventArgs e) =>
+        Dispatcher.InvokeAsync(() => PostToPage(_dispatcher.CreateServerNotificationEvent(e.Notification)));
 
     // 页面加载完成时补发一次当前状态，避免错过加载前已经发生的变化
     private void PushConnectionState() =>

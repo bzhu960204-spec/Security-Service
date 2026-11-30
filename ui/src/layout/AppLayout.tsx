@@ -1,8 +1,10 @@
-import { Layout, Menu } from 'antd';
+import { Layout, Menu, Space } from 'antd';
 import { createElement } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
+import { useServerNotifications } from '../api/notifications';
 import { SafetyBanner } from '../safety/SafetyBanner';
 import { menuEntries } from './menu';
+import { PanicButton } from './PanicButton';
 
 const { Header, Sider, Content } = Layout;
 
@@ -15,12 +17,16 @@ const menuItems = menuEntries.map((entry) => ({
 export function AppLayout() {
   const { pathname } = useLocation();
   const selectedKeys = menuEntries.some((entry) => entry.path === pathname) ? [pathname] : [];
+  useServerNotifications();
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ color: '#fff', fontSize: 18, fontWeight: 600 }}>🛡 壁垒 Bulwark</span>
-        <SafetyBanner />
+        <Space>
+          <SafetyBanner />
+          <PanicButton />
+        </Space>
       </Header>
       <Layout>
         <Sider width={200} theme="light">

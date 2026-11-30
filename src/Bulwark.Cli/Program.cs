@@ -1,8 +1,11 @@
 using System.CommandLine;
 
+using Bulwark.Cli.Admin;
 using Bulwark.Cli.Compliance;
+using Bulwark.Cli.Features;
 using Bulwark.Cli.Installation;
 using Bulwark.Cli.Logging;
+using Bulwark.Cli.Mutations;
 using Bulwark.Cli.Panic;
 using Bulwark.Cli.Status;
 using Bulwark.Cli.WhoAmI;
@@ -49,6 +52,16 @@ PanicContext CreatePanicContext()
     };
 }
 
+AdminCommandContext CreateAdminContext(bool development) => new()
+{
+    Elevation = new ElevationInfo(),
+    Connections = new CliConnectionFactory(),
+    Output = Console.Out,
+    Error = Console.Error,
+    Development = development,
+    Logger = logging.Factory.CreateLogger("Bulwark.Cli.Admin"),
+};
+
 var versionCommand = new Command("version", "显示壁垒版本号");
 versionCommand.SetAction(_ => Console.WriteLine(ProductInfo.Version));
 
@@ -61,6 +74,8 @@ var rootCommand = new RootCommand("壁垒命令行工具")
     UninstallCommand.Create(CreateInstallerContext),
     PanicCommand.Create(CreatePanicContext),
     ComplianceCommand.Create(() => new ComplianceClient()),
+    FeatureCommand.Create(CreateAdminContext),
+    MutationCommand.Create(CreateAdminContext),
 };
 
 return await rootCommand.Parse(args).InvokeAsync();

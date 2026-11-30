@@ -175,4 +175,80 @@ describe('BridgeApiClient', () => {
 
     expect(webview.listenerCount).toBe(0);
   });
+
+  it('sends params for methods that take a request', () => {
+    void client.queryMutations({ beforeId: 42, limit: 50 });
+    void client.getEventStats({ from: '2026-11-29T00:00:00Z' });
+
+    expect(webview.sent[0]).toMatchObject({
+      type: 'request',
+      method: 'user.queryMutations',
+      params: { beforeId: 42, limit: 50 },
+    });
+    expect(webview.sent[1]).toMatchObject({
+      method: 'user.getEventStats',
+      params: { from: '2026-11-29T00:00:00Z' },
+    });
+  });
+
+  it('sends empty params for methods without a request', () => {
+    void client.getFeatures();
+
+    expect(webview.sent[0]).toMatchObject({ method: 'user.getFeatures', params: {} });
+  });
+
+  it('sends runAdminCommand as shell.runAdminCommand without a timeout', async () => {
+    vi.useFakeTimers();
+    const request = {
+      command: 'RevertMutation',
+      feature: null,
+      mode: null,
+      checkId: null,
+      mutationId: 7,
+      changeId: null,
+    } as const;
+    const promise = client.runAdminCommand(request);
+
+    expect(webview.sent[0]).toMatchObject({ method: 'shell.runAdminCommand', params: request });
+    // 用户可能在 UAC 中停留很久：不能因为 30 秒超时而提前失败
+    await vi.advanceTimersByTimeAsync(120_000);
+    webview.receive({
+      type: 'response',
+      id: webview.idOf(0),
+      result: { outcome: 'Succeeded', exitCode: 0 },
+    });
+
+    await expect(promise).resolves.toEqual({ outcome: 'Succeeded', exitCode: 0 });
+  });
+
+  it('notifies listeners of server.notification until they unsubscribe', () => {
+    const listener = vi.fn();
+    const unsubscribe = client.onServerNotification(listener);
+
+    webview.receive({
+      type: 'event',
+      name: 'server.notification',
+      payload: { topic: 'EventsAppended', maxSeverity: 'Warning' },
+    });
+    unsubscribe();
+    webview.receive({
+      type: 'event',
+      name: 'server.notification',
+      payload: { topic: 'SafetyChanged', maxSeverity: null },
+    });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith({ topic: 'EventsAppended', maxSeverity: 'Warning' });
+  });
+
+  it('ignores server.notification events whose topic is unknown or malformed', () => {
+    const listener = vi.fn();
+    client.onServerNotification(listener);
+
+    webview.receive({ type: 'event', name: 'server.notification', payload: { topic: 'Bogus' } });
+    webview.receive({ type: 'event', name: 'server.notification', payload: { topic: 1 } });
+    webview.receive({ type: 'event', name: 'server.notification', payload: null });
+
+    expect(listener).not.toHaveBeenCalled();
+  });
 });
