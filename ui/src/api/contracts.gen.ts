@@ -9,6 +9,94 @@ export interface CallerInfo {
   channel: string;
 }
 
+export type EventOutcomeValue = 'Observed' | 'Allowed' | 'Blocked' | 'Simulated' | 'Reverted' | 'Failed';
+
+export interface EventPage {
+  items: SecurityEventInfo[];
+  nextBeforeId: number | null;
+}
+
+export interface EventQueryRequest {
+  from: string | null;
+  to: string | null;
+  category: string | null;
+  minSeverity: EventSeverityLevel | null;
+  beforeId: number | null;
+  limit: number;
+}
+
+export type EventSeverityLevel = 'Info' | 'Warning' | 'Critical';
+
+export interface EventStats {
+  total: number;
+  byCategory: Record<string, number>;
+  info: number;
+  warning: number;
+  critical: number;
+}
+
+export interface EventStatsRequest {
+  from: string;
+}
+
+export interface FeatureInfo {
+  id: string;
+  displayName: string;
+  description: string;
+  configuredMode: FeatureMode;
+  effectiveMode: FeatureMode;
+  hasRunner: boolean;
+  state: FeatureState;
+  lastError: string | null;
+  consecutiveFailures: number;
+  nextRetryAt: string | null;
+}
+
+export type FeatureMode = 'Disabled' | 'Audit' | 'Learn' | 'Enforce';
+
+export interface FeatureRequest {
+  feature: string;
+}
+
+export type FeatureState = 'Disabled' | 'Running' | 'Faulted' | 'Stopping';
+
+export type MutationDispositionValue = 'Applied' | 'Simulated' | 'Skipped' | 'Failed';
+
+export interface MutationInfo {
+  id: number;
+  feature: string;
+  kind: MutationKindValue;
+  subject: string;
+  description: string;
+  status: MutationStatusValue;
+  revertible: boolean;
+  createdAt: string;
+  appliedAt: string | null;
+  revertedAt: string | null;
+}
+
+export type MutationKindValue = 'Intercept' | 'Remediate' | 'Operate';
+
+export interface MutationPage {
+  items: MutationInfo[];
+  nextBeforeId: number | null;
+}
+
+export interface MutationQueryRequest {
+  beforeId: number | null;
+  limit: number;
+}
+
+export interface MutationResult {
+  disposition: MutationDispositionValue;
+  mutationId: number | null;
+  message: string | null;
+}
+
+export type MutationStatusValue = 'Pending' | 'Applied' | 'Failed' | 'Unknown' | 'Reverted' | 'RevertFailed';
+
+export type NotificationTopic = 'EventsAppended' | 'SafetyChanged' | 'FeaturesChanged' | 'DefenderChanged' | 'ComplianceChanged' | 'AutostartChanged';
+
 export interface PanicItemResult {
   description: string;
   succeeded: boolean;
@@ -23,6 +111,10 @@ export interface PanicResult {
   revertedCount: number;
   failedCount: number;
   items: PanicItemResult[];
+}
+
+export interface RevertMutationRequest {
+  mutationId: number;
 }
 
 export const RpcErrorCodes = {
@@ -59,10 +151,33 @@ export interface SafetyStatus {
   degradedMode: boolean;
 }
 
+export interface SecurityEventInfo {
+  id: number;
+  occurredAt: string;
+  category: string;
+  kind: string;
+  severity: EventSeverityLevel;
+  feature: string | null;
+  outcome: EventOutcomeValue;
+  subject: string | null;
+  summary: string;
+  correlationId: string | null;
+}
+
 export interface ServerInfo {
   productVersion: string;
   apiVersion: number;
   environment: string;
   startedAtUtc: string;
   uptimeSeconds: number;
+}
+
+export interface ServerNotification {
+  topic: NotificationTopic;
+  maxSeverity: EventSeverityLevel | null;
+}
+
+export interface SetFeatureModeRequest {
+  feature: string;
+  mode: FeatureMode;
 }

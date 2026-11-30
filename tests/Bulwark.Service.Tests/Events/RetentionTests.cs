@@ -62,6 +62,8 @@ public sealed class RetentionTests
         await service.StartAsync(Ct);
         try
         {
+            // .NET 10 的 BackgroundService 在线程池上运行 ExecuteAsync：先让它创建好首次延迟的计时器再推进时间
+            await Eventually.SettleAsync();
             time.Advance(RetentionService.InitialDelay - TimeSpan.FromSeconds(1));
             await Eventually.SettleAsync();
             await healthy.DidNotReceiveWithAnyArgs().PruneAsync(default, Ct);

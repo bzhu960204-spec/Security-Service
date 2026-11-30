@@ -90,17 +90,32 @@ public sealed class SqliteEventStore(SqliteConnectionFactory connectionFactory) 
         var parameters = new { From = UnixMillis.ToUnixMs(from) };
 
         await using var connection = await connectionFactory.OpenAsync(cancellationToken);
-        var byCategory = await connection.QueryAsync<CountRow<string>>(new CommandDefinition(
-            "SELECT category AS Key, COUNT(*) AS Count FROM events WHERE occurred_at >= @From GROUP BY category;",
-            parameters,
-            cancellationToken: cancellationToken));
-        var bySeverity = await connection.QueryAsync<CountRow<long>>(new CommandDefinition(
-            "SELECT severity AS Key, COUNT(*) AS Count FROM events WHERE occurred_at >= @From GROUP BY severity;",
-            parameters,
-            cancellationToken: cancellationToken));
+        var categories = new Dictionary<string, long>(StringComparer.Ordinal);
+        var severities = new Dictionary<EventSeverity, long>();
 
-        var categories = byCategory.ToDictionary(r => r.Key, r => r.Count, StringComparer.Ordinal);
-        var severities = bySeverity.ToDictionary(r => (EventSeverity)r.Key, r => r.Count);
+        // 手动读取：结果为空时 SQLite 无法给出 COUNT(*) 的列类型，按类型映射的物化会失败
+        await using (var reader = await connection.ExecuteReaderAsync(new CommandDefinition(
+            "SELECT category, COUNT(*) FROM events WHERE occurred_at >= @From GROUP BY category;",
+            parameters,
+            cancellationToken: cancellationToken)))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                categories[reader.GetString(0)] = reader.GetInt64(1);
+            }
+        }
+
+        await using (var reader = await connection.ExecuteReaderAsync(new CommandDefinition(
+            "SELECT severity, COUNT(*) FROM events WHERE occurred_at >= @From GROUP BY severity;",
+            parameters,
+            cancellationToken: cancellationToken)))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                severities[(EventSeverity)reader.GetInt64(0)] = reader.GetInt64(1);
+            }
+        }
+
         return new EventCounts(categories.Values.Sum(), categories, severities);
     }
 
@@ -207,8 +222,6 @@ public sealed class SqliteEventStore(SqliteConnectionFactory connectionFactory) 
         CorrelationId = row.CorrelationId,
         ActorSid = row.ActorSid,
     };
-
-    private sealed record CountRow<TKey>(TKey Key, long Count);
 
     private sealed record EventRow(
         long Id,

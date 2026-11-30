@@ -98,7 +98,7 @@ public sealed class NotificationHubTests
     public async Task RealPipe_RawClient_ReceivesClientOnServerNotification()
     {
         await using var server = await IpcTestServer.StartAsync(Ct, configureServices: FixedEnvironmentReader.Use());
-        var received = new TaskCompletionSource<ServerNotification>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received = new ConcurrentQueue<ServerNotification>();
         var pipe = new NamedPipeClientStream(
             ".",
             PipeNames.Get(PipeChannel.User, development: true, server.Suffix),
@@ -107,7 +107,7 @@ public sealed class NotificationHubTests
             TokenImpersonationLevel.Identification);
         await pipe.ConnectAsync(3000, Ct);
         using var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(pipe, BulwarkJson.CreateFormatter()));
-        rpc.AddLocalRpcMethod("client.onServerNotification", new Action<ServerNotification>(n => received.TrySetResult(n)));
+        rpc.AddLocalRpcMethod("client.onServerNotification", new Action<ServerNotification>(received.Enqueue));
         rpc.StartListening();
 
         // 先完成一次调用，确保服务端已登记该连接
@@ -115,8 +115,10 @@ public sealed class NotificationHubTests
         server.Host.Services.GetRequiredService<INotificationPublisher>()
             .Publish(new ServerNotification { Topic = NotificationTopic.ComplianceChanged });
 
-        var notification = await received.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
-        Assert.Equal(NotificationTopic.ComplianceChanged, notification.Topic);
+        // 启动时写入的事件也可能推送 EventsAppended：只关心本测试发布的主题
+        await Eventually.AssertAsync(
+            () => received.Any(n => n.Topic == NotificationTopic.ComplianceChanged),
+            "ComplianceChanged received");
     }
 
     /// <summary>一对内存中的 JSON-RPC 连接：服务端用于发送，客户端登记 client.onServerNotification。</summary>
