@@ -1,2 +1,24 @@
 // CsWin32 要生成的 Win32 函数与常量，每行一个；后续卡片按需添加。
 GetNamedPipeClientProcessId
+OpenSCManager
+OpenService
+CreateService
+DeleteService
+ChangeServiceConfig2W
+CloseServiceHandle
+SC_MANAGER_CONNECT
+SC_MANAGER_CREATE_SERVICE
+SERVICE_CHANGE_CONFIG
+SERVICE_START
+SERVICE_QUERY_STATUS
+SERVICE_DESCRIPTIONW
+SERVICE_FAILURE_ACTIONSW
+SERVICE_FAILURE_ACTIONS_FLAG
+SC_ACTION
+FILE_ACCESS_RIGHTS
+OpenProcessToken
+LookupPrivilegeValue
+AdjustTokenPrivileges
+GetCurrentProcess
+TOKEN_PRIVILEGES
+SE_TAKE_OWNERSHIP_NAME

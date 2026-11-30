@@ -2,6 +2,7 @@ using System.Globalization;
 
 using Bulwark.Core.Hosting;
 using Bulwark.Platform.Windows.Hosting;
+using Bulwark.Platform.Windows.Services;
 using Bulwark.Service.Ipc;
 using Bulwark.Storage;
 
@@ -16,7 +17,10 @@ namespace Bulwark.Service.Hosting;
 
 internal static class ServiceHost
 {
-    public const string ServiceName = "BulwarkService";
+    public const string ServiceName = BulwarkServiceInfo.ServiceName;
+
+    // SCM 的停止请求须在 30 秒内完成（T0.10）；留出余量给日志刷新
+    private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(20);
 
     private const long LogFileSizeLimitBytes = 20 * 1024 * 1024;
     private const int LogRetainedFileCount = 14;
@@ -35,6 +39,7 @@ internal static class ServiceHost
         });
 
         builder.Services.AddWindowsService(options => options.ServiceName = ServiceName);
+        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ShutdownTimeout);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IAppPaths>(
             AppPaths.Create(ProcessRole.Service, builder.Environment.IsDevelopment()));
@@ -89,11 +94,12 @@ internal static class ServiceHost
         if (isWindowsService && !isDevelopment)
         {
             loggerConfiguration.WriteTo.EventLog(
-                source: "Bulwark",
+                source: BulwarkServiceInfo.EventLogSource,
                 logName: "Application",
                 manageEventSource: false,
                 restrictedToMinimumLevel: LogEventLevel.Warning,
-                formatProvider: CultureInfo.InvariantCulture);
+                formatProvider: CultureInfo.InvariantCulture,
+                eventIdProvider: new WhitelistedEventIdProvider());
         }
     }
 }
