@@ -197,6 +197,8 @@ public sealed class AdminCommandBuilderTests : IDisposable
     [InlineData(@"\\?\C:\Windows")]
     [InlineData(@"\\.\C:\Windows")]
     [InlineData(@"\??\C:\Windows")]
+    [InlineData(@"\??\UNC\server\share")]
+    [InlineData(@"\\?\UNC\server\share")]
     [InlineData("Windows")]
     [InlineData(@"..\Windows")]
     [InlineData(@"C:Windows")]

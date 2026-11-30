@@ -129,8 +129,12 @@ internal static partial class AdminCommandBuilder
             throw new ArgumentException("A custom scan path is required.", nameof(path));
         }
 
-        // 拒绝 UNC、\\?\、\\.\ 等设备路径
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.Length > MaxCustomScanPathLength)
+        // 只接受盘符开头的完整路径（C:\…）：拒绝 UNC、\\?\、\\.\，以及 GetFullPath 原样保留的 \??\ 对象命名空间路径
+        if (path.Length > MaxCustomScanPathLength
+            || path.Length < 3
+            || !char.IsAsciiLetter(path[0])
+            || path[1] != ':'
+            || path[2] != '\\')
         {
             throw new ArgumentException("The custom scan path is not supported.", nameof(path));
         }
