@@ -57,9 +57,14 @@ public sealed class PipeServerHostTests
     {
         using var timeout = NewTimeout();
         await using var server = await IpcTestServer.StartAsync(timeout.Token, configureOptions: o => o with { UserMaxConnections = 2 });
+        // 前两个连接用正常超时：服务端要在识别完上一个调用方之后才创建下一个管道实例，CI 负载高时可能超过几百毫秒。
+        // 只有预期失败的第三个连接用短超时
+        var normal = server.ClientOptions() with { ConnectTimeout = TimeSpan.FromSeconds(10) };
         var quick = server.ClientOptions() with { ConnectTimeout = TimeSpan.FromMilliseconds(500) };
-        await using var first = await BulwarkClient.ConnectAsync(quick, timeout.Token);
-        await using var second = await BulwarkClient.ConnectAsync(quick, timeout.Token);
+        await using var first = await BulwarkClient.ConnectAsync(normal, timeout.Token);
+        await using var second = await BulwarkClient.ConnectAsync(normal, timeout.Token);
+        // 确认两个连接都已被服务端接受并完成识别，之后服务端才会因达到上限而停止创建新实例
+        _ = await second.User.WhoAmIAsync(timeout.Token);
 
         var ex = await Assert.ThrowsAsync<BulwarkRpcException>(() => BulwarkClient.ConnectAsync(quick, timeout.Token));
         Assert.Equal(Contracts.RpcErrorCodes.ServiceUnavailable, ex.Code);
@@ -67,7 +72,7 @@ public sealed class PipeServerHostTests
         // 已有连接仍然可用，释放一个之后新连接成功
         _ = await first.User.WhoAmIAsync(timeout.Token);
         await first.DisposeAsync();
-        await using var third = await BulwarkClient.ConnectAsync(server.ClientOptions() with { ConnectTimeout = TimeSpan.FromSeconds(10) }, timeout.Token);
+        await using var third = await BulwarkClient.ConnectAsync(normal, timeout.Token);
         var caller = await third.User.WhoAmIAsync(timeout.Token);
         Assert.Equal("User", caller.Channel);
     }
