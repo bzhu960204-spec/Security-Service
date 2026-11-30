@@ -32,6 +32,25 @@ public sealed class SysmonEventReaderTests
         Assert.Equal(249, gap.Value.To);
     }
 
+    [Theory]
+    [InlineData(500L, 40L)]
+    [InlineData(500L, 0L)]
+    public void FindReset_SavedPositionAboveNewest_ReturnsOldAndNewPosition(long after, long newest)
+    {
+        var reset = SysmonEventReader.FindReset(after, newest);
+
+        Assert.NotNull(reset);
+        Assert.Equal(after, reset.Value.From);
+        Assert.Equal(newest, reset.Value.To);
+    }
+
+    [Theory]
+    [InlineData(500L, 500L)]
+    [InlineData(500L, 600L)]
+    [InlineData(0L, 0L)]
+    public void FindReset_SavedPositionNotAboveNewest_NoReset(long after, long newest) =>
+        Assert.Null(SysmonEventReader.FindReset(after, newest));
+
     [Fact]
     public async Task ReadAsync_InvalidArguments_Throw()
     {

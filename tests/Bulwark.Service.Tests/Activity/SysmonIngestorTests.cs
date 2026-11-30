@@ -104,6 +104,7 @@ public sealed class SysmonIngestorTests : IDisposable
 
         var running = StartAsync();
         await Eventually.AssertAsync(() => _store.Appends.Count == 1, "batch written");
+        await Eventually.SettleAsync();
         _time.Advance(SysmonIngestor.ReadInterval);
         await Eventually.AssertAsync(() => _reader.Calls.Count == 2, "next read");
 
@@ -115,6 +116,59 @@ public sealed class SysmonIngestorTests : IDisposable
         Assert.Equal("activity.sysmon", gap.Feature?.Value);
         Assert.Contains("\"fromRecordId\":101", gap.DataJson, StringComparison.Ordinal);
         Assert.Contains("\"toRecordId\":249", gap.DataJson, StringComparison.Ordinal);
+        await StopAsync(running);
+    }
+
+    [Fact]
+    public async Task RunAsync_LogClearedSavedPositionAboveNewest_ResetsToNewestWithOneWarningThenReadsNormally()
+    {
+        _store.LastRecordId = 500;
+        _reader.Enqueue(new SysmonEventBatch([], [], 40, true, 500, 40));
+        _reader.Enqueue(new SysmonEventBatch([Process(41)], [], 41, false, null, null));
+
+        var running = StartAsync();
+        await Eventually.AssertAsync(() => _store.Appends.Count == 1, "position reset");
+        Assert.Equal(40, _store.Appends[0].LastRecordId);
+        Assert.Empty(_store.Appends[0].Processes);
+        await Eventually.SettleAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(SysmonIngestor.ReadInterval);
+            await Eventually.AssertAsync(() => _reader.Calls.Count == i + 2, $"read {i + 2}");
+            await Eventually.SettleAsync();
+        }
+
+        Assert.Equal([500L, 40L, 41L, 41L], _reader.Calls.Select(c => c.After!.Value));
+        Assert.Equal([40L, 41L], _store.Appends.Select(a => a.LastRecordId));
+        var reset = Assert.Single(_events.Published);
+        Assert.Equal(EventKinds.ActivityIngestGap, reset.Kind);
+        Assert.Equal(EventSeverity.Warning, reset.Severity);
+        Assert.Contains("已被清空或重置", reset.Summary, StringComparison.Ordinal);
+        Assert.Contains("\"fromRecordId\":500", reset.DataJson, StringComparison.Ordinal);
+        Assert.Contains("\"toRecordId\":40", reset.DataJson, StringComparison.Ordinal);
+        await StopAsync(running);
+    }
+
+    [Fact]
+    public async Task RunAsync_LogEmptiedWithSavedPosition_ResetsToZeroOnce()
+    {
+        _store.LastRecordId = 500;
+        _reader.Enqueue(new SysmonEventBatch([], [], 0, true, 500, 0));
+
+        var running = StartAsync();
+        await Eventually.AssertAsync(() => _store.Appends.Count == 1, "position reset");
+        await Eventually.SettleAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(SysmonIngestor.ReadInterval);
+            await Eventually.AssertAsync(() => _reader.Calls.Count == i + 2, $"read {i + 2}");
+            await Eventually.SettleAsync();
+        }
+
+        Assert.Equal(0, Assert.Single(_store.Appends).LastRecordId);
+        Assert.Equal([500L, 0L, 0L, 0L], _reader.Calls.Select(c => c.After!.Value));
+        var reset = Assert.Single(_events.Published);
+        Assert.Contains("\"toRecordId\":0", reset.DataJson, StringComparison.Ordinal);
         await StopAsync(running);
     }
 

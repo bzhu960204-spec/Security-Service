@@ -65,9 +65,29 @@ public sealed partial class SysmonEventReader(ILogger<SysmonEventReader> logger)
         }
     }
 
+    /// <summary>
+    /// 日志被清空或重建：续读位置 N 大于日志中最新的记录号（空日志为 0）。返回 (N, 最新记录号)，
+    /// 续读位置随后重置为最新记录号，不回补（ADR-0012 §2）。
+    /// </summary>
+    internal static (long From, long To)? FindReset(long afterRecordId, long newestRecordId) =>
+        afterRecordId > newestRecordId ? (afterRecordId, newestRecordId) : null;
+
     private SysmonEventBatch ReadAfter(long after, int maxEvents, CancellationToken cancellationToken)
     {
-        var gap = FindGap(after, FirstRecordId(AnyAfterQuery(after), reverse: false));
+        var firstAfter = FirstRecordId(AnyAfterQuery(after), reverse: false);
+        if (firstAfter is null)
+        {
+            // 没有比 N 新的记录：要么没有新事件，要么日志已被清空（记录号重新编号）
+            if (FindReset(after, FirstRecordId(LatestQuery, reverse: true) ?? 0) is { } reset)
+            {
+                // LastRecordId 小于 N 表示重置；GapFrom = 旧的 N，GapTo = 新的最新记录号
+                return new SysmonEventBatch([], [], reset.To, true, reset.From, reset.To);
+            }
+
+            return new SysmonEventBatch([], [], after, false, null, null);
+        }
+
+        var gap = FindGap(after, firstAfter);
 
         var processes = new List<ProcessActivity>();
         var connections = new List<NetworkActivity>();

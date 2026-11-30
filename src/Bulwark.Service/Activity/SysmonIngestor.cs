@@ -80,7 +80,9 @@ internal sealed partial class SysmonIngestor(
             var batch = await reader.ReadAsync(last.Value, BatchSize, cancellationToken).ConfigureAwait(false);
             if (batch.GapDetected)
             {
-                PublishGap(batch.GapFrom, batch.GapTo);
+                // 续读位置倒退说明日志被清空或重建（ADR-0012 §2）；重置后位置等于最新记录号，不会重复报告
+                var reset = batch.LastRecordId < last.Value;
+                PublishGap(batch.GapFrom, batch.GapTo, reset);
             }
 
             var count = batch.Processes.Count + batch.Connections.Count;
@@ -97,9 +99,17 @@ internal sealed partial class SysmonIngestor(
         }
     }
 
-    private void PublishGap(long? from, long? to)
+    private void PublishGap(long? from, long? to, bool reset)
     {
-        LogGap(from, to);
+        if (reset)
+        {
+            LogReset(from, to);
+        }
+        else
+        {
+            LogGap(from, to);
+        }
+
         var range = string.Create(CultureInfo.InvariantCulture, $"{from}–{to}");
         var published = events.TryPublish(new SecurityEvent
         {
@@ -109,7 +119,9 @@ internal sealed partial class SysmonIngestor(
             Severity = EventSeverity.Warning,
             Feature = Id,
             Outcome = EventOutcome.Observed,
-            Summary = $"行为日志有缺口：Sysmon 事件日志中记录号 {range} 的事件在读取之前已被覆盖。可以加大 Sysmon 事件日志的容量。",
+            Summary = reset
+                ? "行为日志有缺口：Sysmon 事件日志已被清空或重置，此前的记录无法再读取；行为日志从当前最新记录继续。"
+                : $"行为日志有缺口：Sysmon 事件日志中记录号 {range} 的事件在读取之前已被覆盖。可以加大 Sysmon 事件日志的容量。",
             DataJson = JsonSerializer.Serialize(new { fromRecordId = from, toRecordId = to }),
             CorrelationId = ShortId.New(),
         });
@@ -127,6 +139,9 @@ internal sealed partial class SysmonIngestor(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sysmon records {From} to {To} were overwritten before they could be read")]
     private partial void LogGap(long? from, long? to);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The Sysmon event log was cleared or reset; resuming from record {To} instead of {From}")]
+    private partial void LogReset(long? from, long? to);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The activity ingest gap event was dropped because the event queue is full")]
     private partial void LogGapEventDropped();
