@@ -251,4 +251,28 @@ describe('BridgeApiClient', () => {
 
     expect(listener).not.toHaveBeenCalled();
   });
+
+  it('maps preferences to shell.getPreferences and shell.setPreferences with only the known field', () => {
+    void client.getPreferences();
+    const extended = { notificationsEnabled: false, extra: 1 };
+    void client.setPreferences(extended);
+
+    expect(webview.sent[0]).toMatchObject({ method: 'shell.getPreferences', params: {} });
+    expect(webview.sent[1]).toMatchObject({ method: 'shell.setPreferences' });
+    expect(webview.sent[1]?.params).toEqual({ notificationsEnabled: false });
+  });
+
+  it('passes the path of shell.navigate to listeners until they unsubscribe', () => {
+    const listener = vi.fn();
+    const unsubscribe = client.onNavigate(listener);
+
+    webview.receive({ type: 'event', name: 'shell.navigate', payload: { path: '/events' } });
+    webview.receive({ type: 'event', name: 'shell.navigate', payload: { path: 1 } });
+    webview.receive({ type: 'event', name: 'shell.navigate', payload: null });
+    unsubscribe();
+    webview.receive({ type: 'event', name: 'shell.navigate', payload: { path: '/settings' } });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith('/events');
+  });
 });

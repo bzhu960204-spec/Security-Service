@@ -18,7 +18,7 @@ import {
   type ServerNotification,
 } from './contracts.gen';
 import { ApiError } from './errors';
-import type { ConnectionState, ShellInfo } from './shell';
+import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
 
 const requestTimeoutMs = 30_000;
 
@@ -63,6 +63,7 @@ export class BridgeApiClient implements ApiClient {
   private readonly pending = new Map<string, PendingRequest>();
   private readonly connectionListeners = new Set<(state: ConnectionState) => void>();
   private readonly notificationListeners = new Set<(notification: ServerNotification) => void>();
+  private readonly navigateListeners = new Set<(path: string) => void>();
 
   constructor(webview: WebViewLike, timeoutMs: number = requestTimeoutMs) {
     this.webview = webview;
@@ -72,6 +73,17 @@ export class BridgeApiClient implements ApiClient {
 
   getShellInfo(): Promise<ShellInfo> {
     return this.request<ShellInfo>('shell.getInfo');
+  }
+
+  getPreferences(): Promise<DesktopPreferences> {
+    return this.request<DesktopPreferences>('shell.getPreferences');
+  }
+
+  // 只发送这一个字段：桥接器拒绝多余字段
+  setPreferences(preferences: DesktopPreferences): Promise<DesktopPreferences> {
+    return this.request<DesktopPreferences>('shell.setPreferences', {
+      notificationsEnabled: preferences.notificationsEnabled,
+    });
   }
 
   getServerInfo(): Promise<ServerInfo> {
@@ -116,6 +128,13 @@ export class BridgeApiClient implements ApiClient {
     };
   }
 
+  onNavigate(listener: (path: string) => void): () => void {
+    this.navigateListeners.add(listener);
+    return () => {
+      this.navigateListeners.delete(listener);
+    };
+  }
+
   dispose(): void {
     this.webview.removeEventListener('message', this.handleMessage);
     for (const request of this.pending.values()) {
@@ -124,6 +143,7 @@ export class BridgeApiClient implements ApiClient {
     this.pending.clear();
     this.connectionListeners.clear();
     this.notificationListeners.clear();
+    this.navigateListeners.clear();
   }
 
   /** timeoutMs 为 0 表示不限时 */
@@ -182,6 +202,16 @@ export class BridgeApiClient implements ApiClient {
       if (notification) {
         for (const listener of [...this.notificationListeners]) {
           listener(notification);
+        }
+      }
+      return;
+    }
+
+    if (message.type === 'event' && message.name === 'shell.navigate') {
+      const payload = message.payload;
+      if (isRecord(payload) && typeof payload.path === 'string') {
+        for (const listener of [...this.navigateListeners]) {
+          listener(payload.path);
         }
       }
     }

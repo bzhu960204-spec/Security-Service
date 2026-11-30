@@ -3,6 +3,7 @@ import type {
   AdminCommandResult,
   EventPage,
   EventQueryRequest,
+  EventSeverityLevel,
   EventStats,
   EventStatsRequest,
   FeatureInfo,
@@ -15,7 +16,7 @@ import type {
   SecurityEventInfo,
   ServerInfo,
 } from './contracts.gen';
-import type { ConnectionState, ShellInfo } from './shell';
+import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
 
 const mockDelayMs = 200;
 const adminCommandDelayMs = 800;
@@ -94,51 +95,139 @@ const mockMutations: MutationInfo[] = Array.from({ length: 60 }, (_, index) => {
   };
 });
 
-const mockEvents: SecurityEventInfo[] = [
+type MockEventTemplate = Pick<
+  SecurityEventInfo,
+  'category' | 'kind' | 'severity' | 'feature' | 'outcome' | 'subject' | 'summary'
+>;
+
+const autostartAdded: MockEventTemplate = {
+  category: 'autostart',
+  kind: 'autostart.added',
+  severity: 'Warning',
+  feature: 'autostart.guard',
+  outcome: 'Observed',
+  subject: 'HKCU\\…\\Run: Updater',
+  summary: '新增自启动项 Updater',
+};
+
+// 没有 activity 类别的模拟事件：选择“行为日志”可以看到空状态
+const mockEventTemplates: MockEventTemplate[] = [
+  autostartAdded,
   {
-    id: 3,
-    occurredAt: '2026-11-30T08:05:00Z',
-    category: 'autostart',
-    kind: 'autostart.added',
-    severity: 'Warning',
-    feature: 'autostart.guard',
-    outcome: 'Observed',
-    subject: 'HKCU\\…\\Run: Updater',
-    summary: '新增自启动项 Updater（模拟数据）',
-    correlationId: null,
-  },
-  {
-    id: 2,
-    occurredAt: '2026-11-30T08:01:00Z',
     category: 'compliance',
     kind: 'compliance.status_changed',
     severity: 'Info',
     feature: 'compliance.check',
     outcome: 'Observed',
     subject: 'firewall.profiles',
-    summary: '防火墙检查结果变为达标（模拟数据）',
-    correlationId: null,
+    summary: '防火墙检查结果变为达标',
   },
   {
-    id: 1,
-    occurredAt: '2026-11-30T08:00:00Z',
     category: 'system',
     kind: 'service.started',
     severity: 'Info',
     feature: null,
     outcome: 'Observed',
     subject: null,
-    summary: '壁垒服务已启动（模拟数据）',
-    correlationId: null,
+    summary: '壁垒服务已启动',
+  },
+  {
+    category: 'defender',
+    kind: 'defender.threat_detected',
+    severity: 'Critical',
+    feature: 'defender.monitor',
+    outcome: 'Observed',
+    subject: 'Trojan:Win32/Example',
+    summary: 'Defender 发现威胁 Trojan:Win32/Example',
+  },
+  {
+    category: 'mutation',
+    kind: 'mutation.applied',
+    severity: 'Info',
+    feature: 'compliance.remediate',
+    outcome: 'Simulated',
+    subject: 'uac.enabled',
+    summary: '只记录模式：没有真正修复 UAC 设置',
+  },
+  {
+    category: 'audit',
+    kind: 'admin.setFeatureMode',
+    severity: 'Info',
+    feature: null,
+    outcome: 'Observed',
+    subject: 'autostart.guard',
+    summary: '管理员把自启动守护的模式改为只记录',
+  },
+  {
+    category: 'system',
+    kind: 'safety.ceiling',
+    severity: 'Warning',
+    feature: null,
+    outcome: 'Observed',
+    subject: null,
+    summary: '环境变量 BULWARK_SAFETY_CEILING 的值无效，已按只记录处理',
+  },
+  {
+    category: 'autostart',
+    kind: 'autostart.removed',
+    severity: 'Info',
+    feature: 'autostart.guard',
+    outcome: 'Reverted',
+    subject: 'HKLM\\…\\Run: Helper',
+    summary: '自启动项 Helper 的变化已撤销',
   },
 ];
 
+const mockEventCount = 80;
+const mockEventSpacingMs = 10.5 * 3_600_000;
+const mockEventsBase = Date.now();
+
+// 80 条，相邻两条间隔 10.5 小时（约 35 天），按 id 倒序
+const mockEvents: SecurityEventInfo[] = Array.from({ length: mockEventCount }, (_, index) => {
+  const id = mockEventCount - index;
+  const template = mockEventTemplates[id % mockEventTemplates.length] ?? autostartAdded;
+  return {
+    ...template,
+    id,
+    occurredAt: new Date(mockEventsBase - index * mockEventSpacingMs).toISOString(),
+    summary: `${template.summary}（模拟数据 ${id}）`,
+    correlationId:
+      template.category === 'audit' || template.category === 'mutation' ? `c${id}` : null,
+  };
+});
+
+const severityRank: Record<EventSeverityLevel, number> = { Info: 0, Warning: 1, Critical: 2 };
+
+function matchesEventQuery(item: SecurityEventInfo, request: EventQueryRequest): boolean {
+  const occurredAt = Date.parse(item.occurredAt);
+  return (
+    (request.beforeId === null || item.id < request.beforeId) &&
+    (request.category === null || item.category === request.category) &&
+    (request.minSeverity === null ||
+      severityRank[item.severity] >= severityRank[request.minSeverity]) &&
+    (request.from === null || occurredAt >= Date.parse(request.from)) &&
+    (request.to === null || occurredAt <= Date.parse(request.to))
+  );
+}
+
 export class MockApiClient implements ApiClient {
   private readonly startedAt = Date.now();
+  private preferences: DesktopPreferences = { notificationsEnabled: true };
 
   async getShellInfo(): Promise<ShellInfo> {
     await delay();
     return { desktopVersion: '0.1.0-mock', environment: 'Development', connected: true };
+  }
+
+  async getPreferences(): Promise<DesktopPreferences> {
+    await delay();
+    return { ...this.preferences };
+  }
+
+  async setPreferences(preferences: DesktopPreferences): Promise<DesktopPreferences> {
+    await delay();
+    this.preferences = { notificationsEnabled: preferences.notificationsEnabled };
+    return { ...this.preferences };
   }
 
   async getServerInfo(): Promise<ServerInfo> {
@@ -177,11 +266,13 @@ export class MockApiClient implements ApiClient {
 
   async queryEvents(request: EventQueryRequest): Promise<EventPage> {
     await delay();
-    const items = mockEvents
-      .filter((item) => request.beforeId === null || item.id < request.beforeId)
-      .filter((item) => request.category === null || item.category === request.category)
-      .slice(0, request.limit);
-    return { items, nextBeforeId: null };
+    const remaining = mockEvents.filter((item) => matchesEventQuery(item, request));
+    const items = remaining.slice(0, request.limit);
+    const last = items.at(-1);
+    return {
+      items,
+      nextBeforeId: remaining.length > items.length && last ? last.id : null,
+    };
   }
 
   async getEventStats(request: EventStatsRequest): Promise<EventStats> {
@@ -227,6 +318,11 @@ export class MockApiClient implements ApiClient {
 
   // 浏览器中没有服务推送
   onServerNotification(): () => void {
+    return () => undefined;
+  }
+
+  // 浏览器中没有 Desktop 外壳，不会收到跳转请求
+  onNavigate(): () => void {
     return () => undefined;
   }
 }

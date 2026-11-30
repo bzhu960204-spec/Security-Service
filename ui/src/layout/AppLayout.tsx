@@ -5,6 +5,7 @@ import { useServerNotifications } from '../api/notifications';
 import { SafetyBanner } from '../safety/SafetyBanner';
 import { menuEntries } from './menu';
 import { PanicButton } from './PanicButton';
+import { useShellNavigation } from './shellNavigation';
 
 const { Header, Sider, Content } = Layout;
 
@@ -18,6 +19,7 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const selectedKeys = menuEntries.some((entry) => entry.path === pathname) ? [pathname] : [];
   useServerNotifications();
+  useShellNavigation();
 
   return (
     <Layout style={{ minHeight: '100vh' }}>

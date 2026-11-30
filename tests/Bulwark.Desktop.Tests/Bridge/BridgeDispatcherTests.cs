@@ -1,9 +1,12 @@
+using System.IO;
 using System.Text;
 using System.Text.Json;
 
 using Bulwark.Contracts;
 using Bulwark.Desktop.Bridge;
+using Bulwark.Desktop.Notifications;
 using Bulwark.Ipc;
+using Bulwark.Testing;
 
 using Microsoft.Extensions.Logging;
 
@@ -476,6 +479,75 @@ public sealed class BridgeDispatcherTests
         Assert.Equal("SafetyChanged", withoutSeverity.GetProperty("payload").GetProperty("topic").GetString());
         Assert.Equal(JsonValueKind.Null, withoutSeverity.GetProperty("payload").GetProperty("maxSeverity").ValueKind);
         Assert.Equal(2, withSeverity.GetProperty("payload").EnumerateObject().Count());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("{\"notificationsEnabled\":true,\"extra\":1}")]
+    [InlineData("{\"notificationsEnabled\":\"yes\"}")]
+    [InlineData("{\"notificationsEnabled\":null}")]
+    public async Task HandleAsync_SetPreferencesWithInvalidParams_ReturnsInvalidArgumentWithoutCallingBackend(string? paramsJson)
+    {
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("shell.setPreferences", paramsJson), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.InvalidArgument, ErrorCode(response));
+        await _backend.DidNotReceive().SetPreferencesAsync(Arg.Any<DesktopPreferences>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetPreferencesWithParams_ReturnsInvalidArgument()
+    {
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, RequestWithParams("shell.getPreferences", "{\"notificationsEnabled\":true}"), CancellationToken.None));
+
+        Assert.Equal(RpcErrorCodes.InvalidArgument, ErrorCode(response));
+        await _backend.DidNotReceive().GetPreferencesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_SetPreferencesThenGetPreferences_ReadsBackWrittenValueWithoutService()
+    {
+        using var temp = TempDirectory.Create();
+        using var store = new DesktopPreferencesStore(Path.Combine(temp.Path, "desktop.json"), new ListLogger<DesktopPreferencesStore>());
+        _backend.UserApi.Returns((IUserApi?)null);
+        _backend.GetPreferencesAsync(Arg.Any<CancellationToken>()).Returns(call => store.GetAsync(call.Arg<CancellationToken>()));
+        _backend.SetPreferencesAsync(Arg.Any<DesktopPreferences>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await store.SetAsync(call.Arg<DesktopPreferences>(), call.Arg<CancellationToken>());
+            return await store.GetAsync(call.Arg<CancellationToken>());
+        });
+        var dispatcher = CreateDispatcher();
+
+        var before = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("shell.getPreferences", null), CancellationToken.None));
+        var set = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("shell.setPreferences", "{\"notificationsEnabled\":false}"), CancellationToken.None));
+        var after = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("shell.getPreferences", "{}"), CancellationToken.None));
+
+        Assert.True(before.GetProperty("result").GetProperty("notificationsEnabled").GetBoolean());
+        Assert.False(set.GetProperty("result").GetProperty("notificationsEnabled").GetBoolean());
+        Assert.False(after.GetProperty("result").GetProperty("notificationsEnabled").GetBoolean());
+        Assert.Single(after.GetProperty("result").EnumerateObject());
+    }
+
+    [Fact]
+    public void CreateNavigateEvent_InAppRoute_ProducesShellNavigateEvent()
+    {
+        var message = Parse(CreateDispatcher().CreateNavigateEvent("/events"));
+
+        Assert.Equal("event", message.GetProperty("type").GetString());
+        Assert.Equal("shell.navigate", message.GetProperty("name").GetString());
+        Assert.Equal("/events", message.GetProperty("payload").GetProperty("path").GetString());
+    }
+
+    [Theory]
+    [InlineData("events")]
+    [InlineData("https://evil.example/")]
+    [InlineData("//evil.example")]
+    [InlineData("/\\evil.example")]
+    [InlineData("")]
+    public void CreateNavigateEvent_NotAnInAppRoute_Throws(string path)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => CreateDispatcher().CreateNavigateEvent(path));
     }
 
     // 用 ASCII 填充把请求补到恰好 targetBytes 个 UTF-8 字节

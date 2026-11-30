@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using Bulwark.Contracts;
+using Bulwark.Desktop.Notifications;
 using Bulwark.Ipc;
 
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,9 @@ public sealed partial class BridgeDispatcher
 {
     /// <summary>服务端推送转发给网页时的事件名（ADR-0009 §4）。</summary>
     public const string ServerNotificationEventName = "server.notification";
+
+    /// <summary>让网页跳转到应用内路由的事件名（T1.13，点击系统通知后打开事件页面）。</summary>
+    public const string NavigateEventName = "shell.navigate";
 
     private const string RequestType = "request";
     private const string InvalidArgumentMessage = "界面请求的参数无效。";
@@ -56,6 +60,10 @@ public sealed partial class BridgeDispatcher
             ["shell.getInfo"] = NoParams(_ => Task.FromResult<object?>(_backend.GetShellInfo())),
             ["shell.runAdminCommand"] = WithParams<AdminCommandRequest>(async (request, cancellationToken) =>
                 await _backend.RunAdminCommandAsync(request, cancellationToken).ConfigureAwait(false)),
+            ["shell.getPreferences"] = NoParams(async cancellationToken =>
+                await _backend.GetPreferencesAsync(cancellationToken).ConfigureAwait(false)),
+            ["shell.setPreferences"] = WithParams<DesktopPreferences>(async (preferences, cancellationToken) =>
+                await _backend.SetPreferencesAsync(preferences, cancellationToken).ConfigureAwait(false)),
             ["user.getServerInfo"] = NoParams(async cancellationToken =>
                 await RequireUserApi().GetServerInfoAsync(cancellationToken).ConfigureAwait(false)),
             ["user.getSafetyStatus"] = NoParams(async cancellationToken =>
@@ -131,6 +139,18 @@ public sealed partial class BridgeDispatcher
     {
         ArgumentNullException.ThrowIfNull(notification);
         return CreateEvent(ServerNotificationEventName, new ServerNotificationPayload(notification.Topic, notification.MaxSeverity));
+    }
+
+    /// <summary>shell.navigate 事件；路径只能是以单个 / 开头的应用内路由，不接受外部 URL。</summary>
+    public string CreateNavigateEvent(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (path[0] != '/' || path.StartsWith("//", StringComparison.Ordinal) || path.Contains('\\', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The path must be an in-app route starting with '/'.", nameof(path));
+        }
+
+        return CreateEvent(NavigateEventName, new NavigatePayload(path));
     }
 
     // 无参数方法：params 缺省、null 或 {} 才接受
@@ -246,4 +266,6 @@ public sealed partial class BridgeDispatcher
     private sealed record EventMessage(string Type, string Name, object Payload);
 
     private sealed record ServerNotificationPayload(NotificationTopic Topic, EventSeverityLevel? MaxSeverity);
+
+    private sealed record NavigatePayload(string Path);
 }
