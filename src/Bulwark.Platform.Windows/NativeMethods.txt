@@ -25,3 +25,4 @@ SE_TAKE_OWNERSHIP_NAME
 CreateFile
 GetFileInformationByHandle
 CreateHardLink
+SetFileSecurity

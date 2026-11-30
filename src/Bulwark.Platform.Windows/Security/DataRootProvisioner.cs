@@ -130,22 +130,21 @@ public sealed class DataRootProvisioner : IDataRootProvisioner
         }
     }
 
-    // 先单独写所有者（取得所有权），成为所有者后才有权写 DACL
+    // 先单独写所有者（取得所有权），成为所有者后才有权写 DACL。
+    // 不能用 SetAccessControl：它会把可继承 ACE 传播到已有子项（含硬链接），见 SecurityDescriptorWriter
     private static void HardenDirectory(string path)
     {
-        var directory = new DirectoryInfo(path);
         var ownerOnly = new DirectorySecurity();
         ownerOnly.SetOwner(Administrators);
-        directory.SetAccessControl(ownerOnly);
-        directory.SetAccessControl(CreateDirectorySecurity());
+        SecurityDescriptorWriter.WriteOwner(path, ownerOnly);
+        SecurityDescriptorWriter.WriteOwnerAndProtectedDacl(path, CreateDirectorySecurity());
     }
 
     private static void HardenFile(string path)
     {
-        var file = new FileInfo(path);
         var ownerOnly = new FileSecurity();
         ownerOnly.SetOwner(Administrators);
-        file.SetAccessControl(ownerOnly);
-        file.SetAccessControl(CreateFileSecurity());
+        SecurityDescriptorWriter.WriteOwner(path, ownerOnly);
+        SecurityDescriptorWriter.WriteOwnerAndProtectedDacl(path, CreateFileSecurity());
     }
 }
