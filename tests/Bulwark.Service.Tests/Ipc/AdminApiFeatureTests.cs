@@ -95,7 +95,7 @@ public sealed class AdminApiFeatureTests
 
         var settings = server.Host.Services.GetRequiredService<ISettingsStore>();
         Assert.Equal(CoreFeatureMode.Enforce, await settings.GetAsync<CoreFeatureMode?>("feature.test.feature.mode", Ct));
-        var status = server.Host.Services.GetRequiredService<FeatureSupervisor>().GetStatuses().Single();
+        var status = server.Host.Services.GetRequiredService<FeatureSupervisor>().GetStatuses().Single(s => s.Id == TestFeature.Id);
         Assert.Equal(CoreFeatureMode.Enforce, status.ConfiguredMode);
         // 没有受信任的 safety.json，上限是 ObserveOnly：设为 Enforce 不会提高上限（ADR-0009 §1.3）
         Assert.Equal(CoreFeatureMode.Audit, status.EffectiveMode);

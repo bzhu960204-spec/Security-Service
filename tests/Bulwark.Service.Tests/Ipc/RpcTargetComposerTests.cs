@@ -31,6 +31,10 @@ public sealed class RpcTargetComposerTests
             .AddSingleton<Service.Features.FeatureSupervisor>()
             .AddSingleton<INotificationPublisher>(new RecordingNotificationPublisher())
             .AddSingleton<Core.Diagnostics.ICorrelationContext>(new RpcCallContext())
+            .AddSingleton(Substitute.For<Core.Compliance.IComplianceFactSource>())
+            .AddSingleton(Substitute.For<Core.Events.IEventPublisher>())
+            .AddSingleton(Substitute.For<Core.Settings.ISettingsStore>())
+            .AddSingleton<Service.Compliance.ComplianceService>()
             .AddLogging()
             .BuildServiceProvider();
     }

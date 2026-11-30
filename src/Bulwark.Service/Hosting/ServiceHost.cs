@@ -7,6 +7,7 @@ using Bulwark.Core.Settings;
 using Bulwark.Platform.Windows.Hosting;
 using Bulwark.Platform.Windows.Safety;
 using Bulwark.Platform.Windows.Services;
+using Bulwark.Service.Compliance;
 using Bulwark.Service.Degraded;
 using Bulwark.Service.Events;
 using Bulwark.Service.Features;
@@ -79,6 +80,7 @@ internal static class ServiceHost
         // 顺序（hosted service 按注册顺序启动）：DatabaseInitializer → SafetyInitializer → FeatureSupervisor → 其他 → IPC
         builder.Services.AddFeatureHost();
         builder.Services.AddEventPipeline();
+        builder.Services.AddCompliance();
         builder.Services.AddHostedService<ServiceLifetimeLogger>();
         builder.Services.AddBulwarkIpc();
 

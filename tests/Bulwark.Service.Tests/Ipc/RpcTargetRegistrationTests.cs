@@ -32,6 +32,12 @@ public sealed class RpcTargetRegistrationTests
         public Task<MutationPage> QueryMutationsAsync(MutationQueryRequest request, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<ComplianceReportInfo?> GetComplianceReportAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<ComplianceReportInfo> RunComplianceCheckAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<CallerInfo> WhoAmIAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new CallerInfo
             {

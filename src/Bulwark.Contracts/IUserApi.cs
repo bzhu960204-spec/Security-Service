@@ -21,4 +21,10 @@ public interface IUserApi
 
     /// <summary>壁垒做过的系统改动，按 id 倒序的键集分页。</summary>
     Task<MutationPage> QueryMutationsAsync(MutationQueryRequest request, CancellationToken cancellationToken);
+
+    /// <summary>最新的合规报告；从未运行过 → null（ADR-0010）。</summary>
+    Task<ComplianceReportInfo?> GetComplianceReportAsync(CancellationToken cancellationToken);
+
+    /// <summary>立即运行一次合规检查（只读、按需，不受功能模式限制）。30 秒内只能运行一次，否则 RateLimited。</summary>
+    Task<ComplianceReportInfo> RunComplianceCheckAsync(CancellationToken cancellationToken);
 }

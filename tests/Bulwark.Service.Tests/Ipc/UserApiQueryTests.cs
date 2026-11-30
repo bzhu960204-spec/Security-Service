@@ -32,7 +32,7 @@ public sealed class UserApiQueryTests
 
         var features = await connection.User.GetFeaturesAsync(Ct);
 
-        var feature = Assert.Single(features);
+        var feature = Assert.Single(features, f => f.Id == "test.feature");
         Assert.Equal("test.feature", feature.Id);
         Assert.Equal("测试功能", feature.DisplayName);
         Assert.Equal("用于测试的功能", feature.Description);

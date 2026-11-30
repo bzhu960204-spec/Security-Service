@@ -1,5 +1,6 @@
 using System.CommandLine;
 
+using Bulwark.Cli.Compliance;
 using Bulwark.Cli.Installation;
 using Bulwark.Cli.Logging;
 using Bulwark.Cli.Panic;
@@ -59,6 +60,7 @@ var rootCommand = new RootCommand("壁垒命令行工具")
     InstallCommand.Create(CreateInstallerContext),
     UninstallCommand.Create(CreateInstallerContext),
     PanicCommand.Create(CreatePanicContext),
+    ComplianceCommand.Create(() => new ComplianceClient()),
 };
 
 return await rootCommand.Parse(args).InvokeAsync();
