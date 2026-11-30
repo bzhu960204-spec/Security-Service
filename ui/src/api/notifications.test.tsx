@@ -68,6 +68,14 @@ describe('useServerNotifications', () => {
     expect(invalidatedKeys(invalidate)).toEqual([['events'], ['eventStats'], ['mutations']]);
   });
 
+  it('invalidates the compliance report on ComplianceChanged', () => {
+    const { invalidate } = setup();
+
+    emit({ topic: 'ComplianceChanged', maxSeverity: null });
+
+    expect(invalidatedKeys(invalidate)).toEqual([['compliance']]);
+  });
+
   it('ignores topics that no card has registered yet', () => {
     const { invalidate } = setup();
 

@@ -197,6 +197,17 @@ describe('BridgeApiClient', () => {
     expect(webview.sent[0]).toMatchObject({ method: 'user.getFeatures', params: {} });
   });
 
+  it('maps the compliance methods and resolves a never-run report as null', async () => {
+    const report = client.getComplianceReport();
+    void client.runComplianceCheck();
+
+    expect(webview.sent[0]).toMatchObject({ method: 'user.getComplianceReport', params: {} });
+    expect(webview.sent[1]).toMatchObject({ method: 'user.runComplianceCheck', params: {} });
+    webview.receive({ type: 'response', id: webview.idOf(0), result: null });
+
+    await expect(report).resolves.toBeNull();
+  });
+
   it('sends runAdminCommand as shell.runAdminCommand without a timeout', async () => {
     vi.useFakeTimers();
     const request = {

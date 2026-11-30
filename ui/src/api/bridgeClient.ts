@@ -4,6 +4,7 @@ import {
   RpcErrorCodes,
   type AdminCommandRequest,
   type AdminCommandResult,
+  type ComplianceReportInfo,
   type EventPage,
   type EventQueryRequest,
   type EventSeverityLevel,
@@ -96,6 +97,14 @@ export class BridgeApiClient implements ApiClient {
 
   queryMutations(request: MutationQueryRequest): Promise<MutationPage> {
     return this.request<MutationPage>('user.queryMutations', request);
+  }
+
+  getComplianceReport(): Promise<ComplianceReportInfo | null> {
+    return this.request<ComplianceReportInfo | null>('user.getComplianceReport');
+  }
+
+  runComplianceCheck(): Promise<ComplianceReportInfo> {
+    return this.request<ComplianceReportInfo>('user.runComplianceCheck');
   }
 
   runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult> {

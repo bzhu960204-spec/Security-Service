@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router';
 import { AppLayout } from './layout/AppLayout';
 import { menuEntries } from './layout/menu';
 import { AboutPage } from './pages/about/AboutPage';
+import { CompliancePage } from './pages/compliance/CompliancePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/settings/SettingsPage';
@@ -10,6 +11,8 @@ function pageFor(path: string, label: string) {
   switch (path) {
     case '/about':
       return <AboutPage />;
+    case '/compliance':
+      return <CompliancePage />;
     case '/settings':
       return <SettingsPage />;
     default:
