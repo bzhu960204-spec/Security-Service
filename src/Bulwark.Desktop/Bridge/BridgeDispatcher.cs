@@ -80,6 +80,8 @@ public sealed partial class BridgeDispatcher
                 await RequireUserApi().GetComplianceReportAsync(cancellationToken).ConfigureAwait(false)),
             ["user.runComplianceCheck"] = NoParams(async cancellationToken =>
                 await RequireUserApi().RunComplianceCheckAsync(cancellationToken).ConfigureAwait(false)),
+            ["user.getBootPerformance"] = WithParams<BootPerformanceRequest>(async (request, cancellationToken) =>
+                await RequireUserApi().GetBootPerformanceAsync(request, cancellationToken).ConfigureAwait(false)),
         };
     }
 

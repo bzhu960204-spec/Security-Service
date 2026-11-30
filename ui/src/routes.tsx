@@ -5,6 +5,7 @@ import { AboutPage } from './pages/about/AboutPage';
 import { CompliancePage } from './pages/compliance/CompliancePage';
 import { EventsPage } from './pages/events/EventsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { PerformancePage } from './pages/performance/PerformancePage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/settings/SettingsPage';
 
@@ -18,6 +19,8 @@ function pageFor(path: string, label: string) {
       return <EventsPage />;
     case '/settings':
       return <SettingsPage />;
+    case '/performance':
+      return <PerformancePage />;
     default:
       return <PlaceholderPage title={label} />;
   }

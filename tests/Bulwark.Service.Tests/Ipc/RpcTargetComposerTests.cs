@@ -37,6 +37,8 @@ public sealed class RpcTargetComposerTests
             .AddSingleton<Service.Compliance.ComplianceService>()
             .AddSingleton(Substitute.For<Core.Autostart.IAutostartCollector>())
             .AddSingleton<Service.Autostart.AutostartQueryService>()
+            .AddSingleton(Substitute.For<Core.Boot.IBootPerformanceReader>())
+            .AddSingleton<Service.Boot.BootQueryService>()
             .AddLogging()
             .BuildServiceProvider();
     }

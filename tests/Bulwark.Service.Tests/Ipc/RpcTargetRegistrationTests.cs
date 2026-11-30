@@ -41,6 +41,9 @@ public sealed class RpcTargetRegistrationTests
         public Task<AutostartListInfo> GetAutostartEntriesAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<BootPerformanceInfo> GetBootPerformanceAsync(BootPerformanceRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<CallerInfo> WhoAmIAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new CallerInfo
             {

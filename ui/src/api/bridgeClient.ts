@@ -5,6 +5,8 @@ import {
   type AdminCommandRequest,
   type AdminCommandResult,
   type ComplianceReportInfo,
+  type BootPerformanceInfo,
+  type BootPerformanceRequest,
   type EventPage,
   type EventQueryRequest,
   type EventSeverityLevel,
@@ -117,6 +119,10 @@ export class BridgeApiClient implements ApiClient {
 
   runComplianceCheck(): Promise<ComplianceReportInfo> {
     return this.request<ComplianceReportInfo>('user.runComplianceCheck');
+  }
+
+  getBootPerformance(request: BootPerformanceRequest): Promise<BootPerformanceInfo> {
+    return this.request<BootPerformanceInfo>('user.getBootPerformance', request);
   }
 
   runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult> {

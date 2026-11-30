@@ -6,6 +6,7 @@ const expectedMenu = [
   '病毒查杀',
   '合规检查',
   '启动项',
+  '性能体检',
   '程序管控',
   '网络防火墙',
   '软件中心',
@@ -17,7 +18,7 @@ const expectedMenu = [
 ];
 
 describe('AppLayout', () => {
-  it('renders the twelve menu items in order', () => {
+  it('renders the thirteen menu items in order', () => {
     const { getAllByRole } = renderApp();
 
     const labels = getAllByRole('menuitem').map((item) => item.textContent);

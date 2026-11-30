@@ -33,4 +33,7 @@ public interface IUserApi
     /// 结果缓存 30 秒（ADR-0009 §1.1）。
     /// </summary>
     Task<AutostartListInfo> GetAutostartEntriesAsync(CancellationToken cancellationToken);
+
+    /// <summary>最近几次开机的耗时（按需只读查询，ADR-0009 §1.1）。日志不可读 → Available == false，不抛出。</summary>
+    Task<BootPerformanceInfo> GetBootPerformanceAsync(BootPerformanceRequest request, CancellationToken cancellationToken);
 }

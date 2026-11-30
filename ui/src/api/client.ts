@@ -2,6 +2,8 @@ import type {
   AdminCommandRequest,
   AdminCommandResult,
   ComplianceReportInfo,
+  BootPerformanceInfo,
+  BootPerformanceRequest,
   EventPage,
   EventQueryRequest,
   EventStats,
@@ -31,6 +33,8 @@ export interface ApiClient {
   getComplianceReport(): Promise<ComplianceReportInfo | null>;
   /** 立即运行一次合规检查；30 秒内重复调用 → RateLimited */
   runComplianceCheck(): Promise<ComplianceReportInfo>;
+  /** 最近几次开机的耗时；日志不可读时 available 为 false */
+  getBootPerformance(request: BootPerformanceRequest): Promise<BootPerformanceInfo>;
   /** 经 UAC 启动 bulwark-cli 执行白名单中的管理员命令（ADR-0009 §5.2） */
   runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult>;
   /** 返回取消订阅函数 */

@@ -21,6 +21,9 @@ import {
   type SafetyStatus,
   type SecurityEventInfo,
   type ServerInfo,
+  type BootPerformanceInfo,
+  type BootPerformanceRequest,
+  type BootRecordInfo,
 } from './contracts.gen';
 import { ApiError } from './errors';
 import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
@@ -379,6 +382,57 @@ function matchesEventQuery(item: SecurityEventInfo, request: EventQueryRequest):
   );
 }
 
+const bootBase = Date.parse('2026-11-30T00:30:00Z');
+const bootSeconds = [48, 31, 27, 55, 36, 25, 42, 60, 33, 29];
+
+// 10 次开机（按时间倒序），耗时 25–60 秒；最近一次有 3 个拖慢项，第 4 次有 1 个，其余没有
+const mockBoots: BootRecordInfo[] = bootSeconds.map((seconds, index) => {
+  const bootTimeMs = seconds * 1000;
+  const mainPathBootTimeMs = Math.round(bootTimeMs * 0.6);
+  return {
+    bootStartedAt: new Date(bootBase - index * 86_400_000).toISOString(),
+    bootTimeMs,
+    mainPathBootTimeMs,
+    postBootTimeMs: bootTimeMs - mainPathBootTimeMs,
+    degradations:
+      index === 0
+        ? [
+            {
+              kind: 'Application',
+              name: 'OneDrive.exe',
+              friendlyName: 'Microsoft OneDrive',
+              totalTimeMs: 9_800,
+              degradationTimeMs: 6_200,
+            },
+            {
+              kind: 'Service',
+              name: 'Spooler',
+              friendlyName: '打印后台处理程序',
+              totalTimeMs: 4_100,
+              degradationTimeMs: 3_400,
+            },
+            {
+              kind: 'Driver',
+              name: 'examplevpn.sys',
+              friendlyName: '示例 VPN 驱动',
+              totalTimeMs: 2_300,
+              degradationTimeMs: 1_900,
+            },
+          ]
+        : index === 3
+          ? [
+              {
+                kind: 'Other',
+                name: '后台优化',
+                friendlyName: null,
+                totalTimeMs: 12_000,
+                degradationTimeMs: 8_500,
+              },
+            ]
+          : [],
+  };
+});
+
 export class MockApiClient implements ApiClient {
   private readonly startedAt = Date.now();
   private complianceReport: ComplianceReportInfo | null;
@@ -502,6 +556,11 @@ export class MockApiClient implements ApiClient {
     const report = mockComplianceReport(new Date().toISOString());
     this.complianceReport = report;
     return report;
+  }
+
+  async getBootPerformance(request: BootPerformanceRequest): Promise<BootPerformanceInfo> {
+    await delay();
+    return { available: true, unavailableReason: null, boots: mockBoots.slice(0, request.count) };
   }
 
   // 模拟实现不弹 UAC，固定返回成功

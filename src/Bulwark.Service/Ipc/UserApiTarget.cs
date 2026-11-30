@@ -6,6 +6,7 @@ using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Events;
 using Bulwark.Core.Safety;
 using Bulwark.Service.Autostart;
+using Bulwark.Service.Boot;
 using Bulwark.Service.Compliance;
 using Bulwark.Service.Events;
 using Bulwark.Service.Features;
@@ -29,6 +30,7 @@ internal sealed partial class UserApiTarget(
     IMutationStore mutations,
     ComplianceService compliance,
     AutostartQueryService autostart,
+    BootQueryService boot,
     ICorrelationContext correlation,
     TimeProvider timeProvider,
     ILogger<UserApiTarget> logger) : IUserApi
@@ -171,6 +173,21 @@ internal sealed partial class UserApiTarget(
     {
         var snapshot = await autostart.GetAsync(cancellationToken);
         return AutostartContractMapper.ToContract(snapshot, AccountNames.Resolve);
+    }
+
+    public Task<BootPerformanceInfo> GetBootPerformanceAsync(BootPerformanceRequest request, CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            throw RpcErrors.InvalidArgument("缺少请求参数。");
+        }
+
+        if (request.Count < BootPerformanceRequest.MinCount || request.Count > BootPerformanceRequest.MaxCount)
+        {
+            throw RpcErrors.InvalidArgument($"开机次数必须在 {BootPerformanceRequest.MinCount} 到 {BootPerformanceRequest.MaxCount} 之间。");
+        }
+
+        return boot.GetAsync(request.Count, cancellationToken);
     }
 
     private async Task AuditRunComplianceCheckAsync()

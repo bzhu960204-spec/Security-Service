@@ -50,6 +50,34 @@ export interface AutostartSourceErrorInfo {
   reason: string;
 }
 
+export interface BootDegradationInfo {
+  kind: BootDegradationKindValue;
+  name: string;
+  friendlyName: string | null;
+  totalTimeMs: number;
+  degradationTimeMs: number;
+}
+
+export type BootDegradationKindValue = 'Application' | 'Driver' | 'Service' | 'Other';
+
+export interface BootPerformanceInfo {
+  available: boolean;
+  unavailableReason: string | null;
+  boots: BootRecordInfo[];
+}
+
+export interface BootPerformanceRequest {
+  count: number;
+}
+
+export interface BootRecordInfo {
+  bootStartedAt: string;
+  bootTimeMs: number;
+  mainPathBootTimeMs: number;
+  postBootTimeMs: number;
+  degradations: BootDegradationInfo[];
+}
+
 export interface CallerInfo {
   userName: string;
   userSid: string;
