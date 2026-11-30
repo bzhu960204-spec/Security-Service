@@ -68,6 +68,10 @@ public sealed partial class BridgeDispatcher
                 await RequireUserApi().GetEventStatsAsync(request, cancellationToken).ConfigureAwait(false)),
             ["user.queryMutations"] = WithParams<MutationQueryRequest>(async (request, cancellationToken) =>
                 await RequireUserApi().QueryMutationsAsync(request, cancellationToken).ConfigureAwait(false)),
+            ["user.getComplianceReport"] = NoParams(async cancellationToken =>
+                await RequireUserApi().GetComplianceReportAsync(cancellationToken).ConfigureAwait(false)),
+            ["user.runComplianceCheck"] = NoParams(async cancellationToken =>
+                await RequireUserApi().RunComplianceCheckAsync(cancellationToken).ConfigureAwait(false)),
         };
     }
 

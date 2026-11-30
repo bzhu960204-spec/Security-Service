@@ -11,6 +11,7 @@ export const topicQueryKeys: Partial<Record<NotificationTopic, readonly QueryKey
   SafetyChanged: [['safetyStatus']],
   FeaturesChanged: [['features']],
   EventsAppended: [['events'], ['eventStats'], ['mutations']],
+  ComplianceChanged: [['compliance']],
 };
 
 /** 在 AppLayout 中调用一次 */

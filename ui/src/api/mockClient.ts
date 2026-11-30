@@ -1,24 +1,37 @@
 import type { ApiClient } from './client';
-import type {
-  AdminCommandResult,
-  EventPage,
-  EventQueryRequest,
-  EventStats,
-  EventStatsRequest,
-  FeatureInfo,
-  MutationInfo,
-  MutationKindValue,
-  MutationPage,
-  MutationQueryRequest,
-  MutationStatusValue,
-  SafetyStatus,
-  SecurityEventInfo,
-  ServerInfo,
+import {
+  RpcErrorCodes,
+  type AdminCommandResult,
+  type ComplianceCategoryValue,
+  type ComplianceCheckInfo,
+  type ComplianceReportInfo,
+  type ComplianceSeverityValue,
+  type ComplianceStatusValue,
+  type EventPage,
+  type EventQueryRequest,
+  type EventStats,
+  type EventStatsRequest,
+  type FeatureInfo,
+  type MutationInfo,
+  type MutationKindValue,
+  type MutationPage,
+  type MutationQueryRequest,
+  type MutationStatusValue,
+  type SafetyStatus,
+  type SecurityEventInfo,
+  type ServerInfo,
 } from './contracts.gen';
+import { ApiError } from './errors';
 import type { ConnectionState, ShellInfo } from './shell';
+
+/** data：各类数据齐全；empty：从未运行过合规检查等“空”状态。浏览器中用 ?mock=empty 切换。 */
+export type MockScenario = 'data' | 'empty';
 
 const mockDelayMs = 200;
 const adminCommandDelayMs = 800;
+const complianceCheckDelayMs = 800;
+// 与服务端相同：两次按需检查之间至少间隔 30 秒（T1.20）
+const complianceRateLimitMs = 30_000;
 
 function delay(ms: number = mockDelayMs): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -133,8 +146,173 @@ const mockEvents: SecurityEventInfo[] = [
   },
 ];
 
+function check(
+  id: string,
+  title: string,
+  category: ComplianceCategoryValue,
+  severity: ComplianceSeverityValue,
+  status: ComplianceStatusValue,
+  detail: string,
+  recommendation: string | null = null,
+  remediationId: string | null = null,
+): ComplianceCheckInfo {
+  return { id, title, category, severity, status, detail, recommendation, remediationId };
+}
+
+// 20 项：14 项达标、3 项注意（含家庭版加密）、2 项不达标（实时保护、防火墙公用配置文件）、1 项未知
+const mockComplianceChecks: ComplianceCheckInfo[] = [
+  check(
+    'defender.active',
+    'Defender 防病毒处于活动状态',
+    'Antivirus',
+    'High',
+    'Pass',
+    'Defender 正在作为主防护运行',
+  ),
+  check(
+    'defender.realtime',
+    '实时保护',
+    'Antivirus',
+    'High',
+    'Fail',
+    '实时保护已关闭（模拟数据）',
+    '在“Windows 安全中心 > 病毒和威胁防护”中开启实时保护',
+  ),
+  check(
+    'defender.signatures',
+    '病毒库新鲜度',
+    'Antivirus',
+    'High',
+    'Pass',
+    '病毒库在 1 天内更新过',
+  ),
+  check('defender.tamper', '防篡改保护', 'Antivirus', 'Medium', 'Pass', '防篡改保护已开启'),
+  check('defender.pua', '阻止潜在不需要的应用', 'Antivirus', 'Medium', 'Pass', '已开启'),
+  check('defender.cloud', '云保护', 'Antivirus', 'Low', 'Pass', '云保护已开启'),
+  check(
+    'defender.quick-scan',
+    '最近的快速扫描',
+    'Antivirus',
+    'Low',
+    'Warning',
+    '最近一次快速扫描在 12 天前',
+    '建议每周至少运行一次快速扫描',
+  ),
+  check(
+    'firewall.profiles',
+    '防火墙（域 / 专用 / 公用）',
+    'Firewall',
+    'High',
+    'Fail',
+    '公用配置文件的防火墙已关闭',
+    '开启全部防火墙配置文件',
+    'firewall.enable-profiles',
+  ),
+  check(
+    'encryption.system-drive',
+    '系统盘加密',
+    'Encryption',
+    'High',
+    'Warning',
+    '系统盘未加密（家庭版）',
+    '家庭版可在设置中开启设备加密，需要硬件支持',
+  ),
+  check(
+    'updates.recent',
+    '最近安装的系统更新',
+    'Updates',
+    'High',
+    'Pass',
+    '最近一次更新安装于 9 天前（依据已安装更新的记录，可能比实际滞后）',
+  ),
+  check(
+    'updates.service',
+    'Windows 更新服务未被禁用',
+    'Updates',
+    'Medium',
+    'Pass',
+    '启动类型：手动',
+  ),
+  check(
+    'accounts.daily-standard',
+    '日常账号不是管理员',
+    'Accounts',
+    'High',
+    'Pass',
+    '当前账号是标准用户',
+  ),
+  check(
+    'accounts.builtin-admin',
+    '内置 Administrator 已禁用',
+    'Accounts',
+    'Medium',
+    'Pass',
+    '已禁用',
+  ),
+  check('accounts.guest', '来宾账户已禁用', 'Accounts', 'Medium', 'Pass', '已禁用'),
+  check(
+    'boot.secure-boot',
+    '安全启动',
+    'BootSecurity',
+    'Medium',
+    'Unknown',
+    '无法读取安全启动状态（模拟数据）',
+  ),
+  check(
+    'hardening.uac',
+    '用户账户控制（UAC）',
+    'Hardening',
+    'High',
+    'Pass',
+    'UAC 已开启，使用默认提示级别',
+  ),
+  check(
+    'hardening.smartscreen',
+    'SmartScreen',
+    'Hardening',
+    'Medium',
+    'Pass',
+    'SmartScreen 已开启',
+  ),
+  check(
+    'hardening.autorun',
+    '禁止所有驱动器自动运行',
+    'Hardening',
+    'Low',
+    'Pass',
+    '所有驱动器的自动运行已禁用',
+  ),
+  check('hardening.smb1', 'SMBv1 已关闭', 'Hardening', 'Medium', 'Pass', 'SMBv1 已关闭'),
+  check(
+    'hardening.remote-desktop',
+    '远程桌面已关闭',
+    'Hardening',
+    'Low',
+    'Warning',
+    '远程桌面已开启',
+    '如不需要远程连接，建议关闭',
+  ),
+];
+
+function mockComplianceReport(collectedAt: string): ComplianceReportInfo {
+  return {
+    collectedAt,
+    overall: 'Fail',
+    checks: mockComplianceChecks.map((item) => ({ ...item })),
+  };
+}
+
 export class MockApiClient implements ApiClient {
   private readonly startedAt = Date.now();
+  private complianceReport: ComplianceReportInfo | null;
+  private lastComplianceRunAt: number | null = null;
+
+  constructor(scenario: MockScenario = 'data') {
+    this.complianceReport =
+      scenario === 'empty'
+        ? null
+        : mockComplianceReport(new Date(this.startedAt - 25 * 60_000).toISOString());
+  }
 
   async getShellInfo(): Promise<ShellInfo> {
     await delay();
@@ -212,6 +390,27 @@ export class MockApiClient implements ApiClient {
       items,
       nextBeforeId: remaining.length > items.length && last ? last.id : null,
     };
+  }
+
+  async getComplianceReport(): Promise<ComplianceReportInfo | null> {
+    await delay();
+    return this.complianceReport;
+  }
+
+  async runComplianceCheck(): Promise<ComplianceReportInfo> {
+    const now = Date.now();
+    if (
+      this.lastComplianceRunAt !== null &&
+      now - this.lastComplianceRunAt < complianceRateLimitMs
+    ) {
+      await delay();
+      throw new ApiError(RpcErrorCodes.RateLimited, '请求过于频繁，请稍后再试。', null);
+    }
+    this.lastComplianceRunAt = now;
+    await delay(complianceCheckDelayMs);
+    const report = mockComplianceReport(new Date().toISOString());
+    this.complianceReport = report;
+    return report;
   }
 
   // 模拟实现不弹 UAC，固定返回成功
