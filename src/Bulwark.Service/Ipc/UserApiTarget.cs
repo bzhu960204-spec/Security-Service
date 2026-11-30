@@ -5,6 +5,7 @@ using Bulwark.Core;
 using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Events;
 using Bulwark.Core.Safety;
+using Bulwark.Service.Activity;
 using Bulwark.Service.Autostart;
 using Bulwark.Service.Boot;
 using Bulwark.Service.Compliance;
@@ -31,6 +32,7 @@ internal sealed partial class UserApiTarget(
     ComplianceService compliance,
     AutostartQueryService autostart,
     BootQueryService boot,
+    ActivityQueryService activity,
     ICorrelationContext correlation,
     TimeProvider timeProvider,
     ILogger<UserApiTarget> logger) : IUserApi
@@ -189,6 +191,16 @@ internal sealed partial class UserApiTarget(
 
         return boot.GetAsync(request.Count, cancellationToken);
     }
+
+    public Task<SysmonStatusInfo> GetSysmonStatusAsync(CancellationToken cancellationToken) =>
+        activity.GetStatusAsync(cancellationToken);
+
+    // 命令行按调用方过滤（ADR-0012 §4）
+    public Task<ProcessActivityPage> QueryProcessActivityAsync(ActivityQuery query, CancellationToken cancellationToken) =>
+        activity.QueryProcessesAsync(query, caller, cancellationToken);
+
+    public Task<NetworkActivityPage> QueryNetworkActivityAsync(ActivityQuery query, CancellationToken cancellationToken) =>
+        activity.QueryConnectionsAsync(query, cancellationToken);
 
     private async Task AuditRunComplianceCheckAsync()
     {

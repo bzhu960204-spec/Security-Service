@@ -44,6 +44,15 @@ public sealed class RpcTargetRegistrationTests
         public Task<BootPerformanceInfo> GetBootPerformanceAsync(BootPerformanceRequest request, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<SysmonStatusInfo> GetSysmonStatusAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<ProcessActivityPage> QueryProcessActivityAsync(ActivityQuery query, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<NetworkActivityPage> QueryNetworkActivityAsync(ActivityQuery query, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<CallerInfo> WhoAmIAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new CallerInfo
             {

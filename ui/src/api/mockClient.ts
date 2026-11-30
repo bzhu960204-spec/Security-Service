@@ -1,6 +1,7 @@
 import type { ApiClient } from './client';
 import {
   RpcErrorCodes,
+  type ActivityQuery,
   type AdminCommandResult,
   type ComplianceCategoryValue,
   type ComplianceCheckInfo,
@@ -18,12 +19,17 @@ import {
   type MutationPage,
   type MutationQueryRequest,
   type MutationStatusValue,
+  type NetworkActivityInfo,
+  type NetworkActivityPage,
+  type ProcessActivityInfo,
+  type ProcessActivityPage,
   type SafetyStatus,
   type SecurityEventInfo,
   type ServerInfo,
   type BootPerformanceInfo,
   type BootPerformanceRequest,
   type BootRecordInfo,
+  type SysmonStatusInfo,
 } from './contracts.gen';
 import { ApiError } from './errors';
 import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
@@ -433,12 +439,131 @@ const mockBoots: BootRecordInfo[] = bootSeconds.map((seconds, index) => {
   };
 });
 
+const sysmonConfigPath = 'C:\\Program Files\\Bulwark\\sysmon\\bulwark-sysmon.xml';
+
+function mockSysmonStatus(scenario: MockScenario): SysmonStatusInfo {
+  const commands = {
+    recommendedConfigPath: sysmonConfigPath,
+    installCommand: `Sysmon64.exe -accepteula -i "${sysmonConfigPath}"`,
+    updateConfigCommand: `Sysmon64.exe -c "${sysmonConfigPath}"`,
+  };
+  return scenario === 'empty'
+    ? { state: 'NotInstalled', version: null, config: 'Unknown', ...commands }
+    : { state: 'Running', version: '15.15', config: 'Recommended', ...commands };
+}
+
+const activityCount = 50;
+const activitySpacingMs = 7 * 60_000;
+const activityBase = Date.now();
+const mockUserName = 'DESKTOP-MOCK\\bob';
+
+const notepad = {
+  image: 'C:\\Windows\\System32\\notepad.exe',
+  company: 'Microsoft Corporation',
+  description: '记事本',
+};
+
+const mockPrograms: readonly {
+  image: string;
+  company: string | null;
+  description: string | null;
+}[] = [
+  notepad,
+  {
+    image: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe',
+    company: 'Mozilla Corporation',
+    description: 'Firefox',
+  },
+  {
+    image: 'C:\\Windows\\System32\\cmd.exe',
+    company: 'Microsoft Corporation',
+    description: '命令处理程序',
+  },
+  {
+    image: 'C:\\Users\\bob\\AppData\\Local\\Programs\\Code\\Code.exe',
+    company: 'Microsoft Corporation',
+    description: 'Visual Studio Code',
+  },
+  { image: 'C:\\Tools\\100%_backup\\backup.exe', company: null, description: null },
+];
+
+// 50 条（按 id 倒序），相邻两条间隔 7 分钟；其中 3 条（id 能被 16 整除）是其他用户的进程，命令行被隐藏
+const mockProcessActivity: ProcessActivityInfo[] = Array.from(
+  { length: activityCount },
+  (_, index) => {
+    const id = activityCount - index;
+    const program = mockPrograms[id % mockPrograms.length] ?? notepad;
+    const redacted = id % 16 === 0;
+    return {
+      id,
+      occurredAt: new Date(activityBase - index * activitySpacingMs).toISOString(),
+      processId: 4000 + id,
+      image: program.image,
+      commandLine: redacted ? null : `"${program.image}" --mock ${id}`,
+      commandLineRedacted: redacted,
+      userName: redacted ? 'DESKTOP-MOCK\\alice' : mockUserName,
+      integrityLevel: 'Medium',
+      company: program.company,
+      description: program.description,
+      parentImage: 'C:\\Windows\\explorer.exe',
+    };
+  },
+);
+
+// 50 条（按 id 倒序）；每 5 条中有 1 条入站 UDP，其余为本机发起的 TCP；部分有主机名
+const mockNetworkActivity: NetworkActivityInfo[] = Array.from(
+  { length: activityCount },
+  (_, index) => {
+    const id = activityCount - index;
+    const program = mockPrograms[id % mockPrograms.length] ?? notepad;
+    const inbound = id % 5 === 0;
+    return {
+      id,
+      occurredAt: new Date(activityBase - index * activitySpacingMs - 30_000).toISOString(),
+      processId: 4000 + id,
+      image: program.image,
+      userName: mockUserName,
+      protocol: inbound ? 'udp' : 'tcp',
+      initiated: !inbound,
+      destinationIp: inbound ? '192.168.1.20' : `203.0.113.${id}`,
+      destinationHostname: id % 3 === 0 ? 'www.example.com' : null,
+      destinationPort: inbound ? 5353 : 443,
+    };
+  },
+);
+
+function matchesActivityQuery(
+  item: { id: number; occurredAt: string; image: string },
+  query: ActivityQuery,
+): boolean {
+  const occurredAt = Date.parse(item.occurredAt);
+  const search = query.imageContains?.toLowerCase() ?? '';
+  return (
+    (query.beforeId === null || item.id < query.beforeId) &&
+    (query.from === null || occurredAt >= Date.parse(query.from)) &&
+    (query.to === null || occurredAt <= Date.parse(query.to)) &&
+    (search === '' || item.image.toLowerCase().includes(search))
+  );
+}
+
+function pageOf<T extends { id: number; occurredAt: string; image: string }>(
+  source: readonly T[],
+  query: ActivityQuery,
+): { items: T[]; nextBeforeId: number | null } {
+  const remaining = source.filter((item) => matchesActivityQuery(item, query));
+  const items = remaining.slice(0, query.limit);
+  const last = items.at(-1);
+  return { items, nextBeforeId: remaining.length > items.length && last ? last.id : null };
+}
+
 export class MockApiClient implements ApiClient {
   private readonly startedAt = Date.now();
+  private readonly scenario: MockScenario;
   private complianceReport: ComplianceReportInfo | null;
   private lastComplianceRunAt: number | null = null;
 
   constructor(scenario: MockScenario = 'data') {
+    this.scenario = scenario;
     this.complianceReport =
       scenario === 'empty'
         ? null
@@ -561,6 +686,21 @@ export class MockApiClient implements ApiClient {
   async getBootPerformance(request: BootPerformanceRequest): Promise<BootPerformanceInfo> {
     await delay();
     return { available: true, unavailableReason: null, boots: mockBoots.slice(0, request.count) };
+  }
+
+  async getSysmonStatus(): Promise<SysmonStatusInfo> {
+    await delay();
+    return mockSysmonStatus(this.scenario);
+  }
+
+  async queryProcessActivity(query: ActivityQuery): Promise<ProcessActivityPage> {
+    await delay();
+    return pageOf(this.scenario === 'empty' ? [] : mockProcessActivity, query);
+  }
+
+  async queryNetworkActivity(query: ActivityQuery): Promise<NetworkActivityPage> {
+    await delay();
+    return pageOf(this.scenario === 'empty' ? [] : mockNetworkActivity, query);
   }
 
   // 模拟实现不弹 UAC，固定返回成功

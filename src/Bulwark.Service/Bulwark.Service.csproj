@@ -28,4 +28,9 @@
     <InternalsVisibleTo Include="Bulwark.Service.Tests" />
   </ItemGroup>
 
+  <!-- 推荐的 Sysmon 配置（T1.10）：Development 从输出目录的 sysmon\ 读取，用于计算 SHA-256（ADR-0012 §1） -->
+  <ItemGroup>
+    <Content Include="..\..\assets\sysmon\bulwark-sysmon.xml" Link="sysmon\bulwark-sysmon.xml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

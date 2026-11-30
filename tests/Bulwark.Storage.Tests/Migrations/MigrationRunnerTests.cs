@@ -22,8 +22,8 @@ public sealed class MigrationRunnerTests
         var result = await runner.RunAsync(Ct);
 
         Assert.Equal(0, result.FromVersion);
-        Assert.Equal(2, result.ToVersion);
-        Assert.Equal([1, 2], result.Applied);
+        Assert.Equal(3, result.ToVersion);
+        Assert.Equal([1, 2, 3], result.Applied);
         Assert.Null(result.BackupPath);
         Assert.Equal(3, await context.ScalarAsync<int>(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('schema_migrations', 'settings', 'events')", Ct));
@@ -33,8 +33,12 @@ public sealed class MigrationRunnerTests
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'mutations'", Ct));
         Assert.Equal(1, await context.ScalarAsync<int>(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_mutations_status_id'", Ct));
+        Assert.Equal(2, await context.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('process_activity', 'network_activity')", Ct));
+        Assert.Equal(4, await context.ScalarAsync<int>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN ('ix_process_activity_occurred_at', 'ix_process_activity_image', 'ix_network_activity_occurred_at', 'ix_network_activity_image')", Ct));
         Assert.Equal("wal", await context.ScalarAsync<string>("PRAGMA journal_mode;", Ct));
-        Assert.Equal(2, await context.ScalarAsync<int>("SELECT COUNT(*) FROM schema_migrations", Ct));
+        Assert.Equal(3, await context.ScalarAsync<int>("SELECT COUNT(*) FROM schema_migrations", Ct));
     }
 
     [Fact]
@@ -47,8 +51,8 @@ public sealed class MigrationRunnerTests
         var second = await runner.RunAsync(Ct);
 
         Assert.Empty(second.Applied);
-        Assert.Equal(2, second.FromVersion);
-        Assert.Equal(2, second.ToVersion);
+        Assert.Equal(3, second.FromVersion);
+        Assert.Equal(3, second.ToVersion);
         Assert.Null(second.BackupPath);
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(context.Paths.DatabasePath)!, "*.bak-v*"));
     }

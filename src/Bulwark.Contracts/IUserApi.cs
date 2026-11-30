@@ -36,4 +36,16 @@ public interface IUserApi
 
     /// <summary>最近几次开机的耗时（按需只读查询，ADR-0009 §1.1）。日志不可读 → Available == false，不抛出。</summary>
     Task<BootPerformanceInfo> GetBootPerformanceAsync(BootPerformanceRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Sysmon 是否安装、运行，配置是否为推荐配置（ADR-0012 §1，按需只读）。</summary>
+    Task<SysmonStatusInfo> GetSysmonStatusAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 行为日志：进程启动记录，按 id 倒序的键集分页（ADR-0012 §4）。命令行只对已提权管理员、SYSTEM 和记录所属用户本人可见；
+    /// 其他记录的 CommandLine 为 null、CommandLineRedacted 为 true。
+    /// </summary>
+    Task<ProcessActivityPage> QueryProcessActivityAsync(ActivityQuery query, CancellationToken cancellationToken);
+
+    /// <summary>行为日志：网络连接记录，按 id 倒序的键集分页（ADR-0012 §4）。</summary>
+    Task<NetworkActivityPage> QueryNetworkActivityAsync(ActivityQuery query, CancellationToken cancellationToken);
 }

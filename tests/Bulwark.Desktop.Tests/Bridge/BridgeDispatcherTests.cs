@@ -428,6 +428,10 @@ public sealed class BridgeDispatcherTests
     [InlineData("user.queryMutations", "{\"beforeId\":5,\"category\":\"audit\"}")]
     [InlineData("user.getBootPerformance", "{\"count\":\"10\"}")]
     [InlineData("user.getBootPerformance", "{\"count\":10,\"extra\":1}")]
+    [InlineData("user.queryProcessActivity", "{\"limit\":\"10\"}")]
+    [InlineData("user.queryProcessActivity", "{\"limit\":10,\"commandLine\":\"x\"}")]
+    [InlineData("user.queryNetworkActivity", "{\"imageContains\":5}")]
+    [InlineData("user.queryNetworkActivity", "{\"from\":\"yesterday\"}")]
     [InlineData("shell.runAdminCommand", "{}")]
     [InlineData("shell.runAdminCommand", "{\"command\":\"Uninstall\"}")]
     [InlineData("shell.runAdminCommand", "{\"command\":\"Panic\",\"path\":\"C:\\\\\"}")]
@@ -494,6 +498,52 @@ public sealed class BridgeDispatcherTests
 
         Assert.False(response.GetProperty("result").GetProperty("available").GetBoolean());
         await _userApi.Received(1).GetBootPerformanceAsync(new BootPerformanceRequest { Count = 5 }, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_GetSysmonStatus_ForwardsToUserApi()
+    {
+        _userApi.GetSysmonStatusAsync(Arg.Any<CancellationToken>()).Returns(new SysmonStatusInfo
+        {
+            State = SysmonStateValue.NotInstalled,
+            Config = SysmonConfigStateValue.Unknown,
+            RecommendedConfigPath = @"C:\Program Files\Bulwark\sysmon\bulwark-sysmon.xml",
+            InstallCommand = "Sysmon64.exe -accepteula -i \"C:\\Program Files\\Bulwark\\sysmon\\bulwark-sysmon.xml\"",
+            UpdateConfigCommand = "Sysmon64.exe -c \"C:\\Program Files\\Bulwark\\sysmon\\bulwark-sysmon.xml\"",
+        });
+
+        var response = Parse(await CreateDispatcher().HandleAsync(Source, Request("user.getSysmonStatus"), CancellationToken.None));
+
+        Assert.Equal("NotInstalled", response.GetProperty("result").GetProperty("state").GetString());
+        await _userApi.Received(1).GetSysmonStatusAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_QueryActivity_PassesQueryToUserApi()
+    {
+        _userApi.QueryProcessActivityAsync(Arg.Any<ActivityQuery>(), Arg.Any<CancellationToken>())
+            .Returns(new ProcessActivityPage { Items = [], NextBeforeId = null });
+        _userApi.QueryNetworkActivityAsync(Arg.Any<ActivityQuery>(), Arg.Any<CancellationToken>())
+            .Returns(new NetworkActivityPage { Items = [], NextBeforeId = null });
+        const string paramsJson =
+            "{\"from\":\"2026-11-30T00:00:00Z\",\"to\":null,\"imageContains\":\"notepad\",\"beforeId\":10,\"limit\":50}";
+        var dispatcher = CreateDispatcher();
+
+        var processes = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("user.queryProcessActivity", paramsJson), CancellationToken.None));
+        var connections = Parse(await dispatcher.HandleAsync(Source, RequestWithParams("user.queryNetworkActivity", "{\"limit\":20}"), CancellationToken.None));
+
+        Assert.Equal(0, processes.GetProperty("result").GetProperty("items").GetArrayLength());
+        Assert.Equal(0, connections.GetProperty("result").GetProperty("items").GetArrayLength());
+        await _userApi.Received(1).QueryProcessActivityAsync(
+            new ActivityQuery
+            {
+                From = new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero),
+                ImageContains = "notepad",
+                BeforeId = 10,
+                Limit = 50,
+            },
+            Arg.Any<CancellationToken>());
+        await _userApi.Received(1).QueryNetworkActivityAsync(new ActivityQuery { Limit = 20 }, Arg.Any<CancellationToken>());
     }
 
     [Fact]

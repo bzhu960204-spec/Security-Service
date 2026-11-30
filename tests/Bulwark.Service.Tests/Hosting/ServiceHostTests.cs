@@ -47,8 +47,8 @@ public sealed class ServiceHostTests
         Assert.Contains($"Bulwark service {ProductInfo.Version} starting in Development mode", content, StringComparison.Ordinal);
         Assert.Contains("Bulwark service stopped", content, StringComparison.Ordinal);
         Assert.Contains("[INF] Bulwark.Service.Hosting.ServiceLifetimeLogger", content, StringComparison.Ordinal);
-        // 功能宿主启动；compliance.check（T1.20）是唯一登记的功能
-        Assert.Contains("FeatureSupervisor started: 1 feature(s), 1 with a runner", content, StringComparison.Ordinal);
+        // 功能宿主启动；compliance.check（T1.20）与 activity.sysmon（T1.11）是登记的功能
+        Assert.Contains("FeatureSupervisor started: 2 feature(s), 2 with a runner", content, StringComparison.Ordinal);
     }
 
     // 评审 O1：托管服务逆序停止；事件泵必须在功能宿主之后停止，才能写入运行体停止过程中发布的事件

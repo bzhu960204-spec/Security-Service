@@ -82,6 +82,12 @@ public sealed partial class BridgeDispatcher
                 await RequireUserApi().RunComplianceCheckAsync(cancellationToken).ConfigureAwait(false)),
             ["user.getBootPerformance"] = WithParams<BootPerformanceRequest>(async (request, cancellationToken) =>
                 await RequireUserApi().GetBootPerformanceAsync(request, cancellationToken).ConfigureAwait(false)),
+            ["user.getSysmonStatus"] = NoParams(async cancellationToken =>
+                await RequireUserApi().GetSysmonStatusAsync(cancellationToken).ConfigureAwait(false)),
+            ["user.queryProcessActivity"] = WithParams<ActivityQuery>(async (query, cancellationToken) =>
+                await RequireUserApi().QueryProcessActivityAsync(query, cancellationToken).ConfigureAwait(false)),
+            ["user.queryNetworkActivity"] = WithParams<ActivityQuery>(async (query, cancellationToken) =>
+                await RequireUserApi().QueryNetworkActivityAsync(query, cancellationToken).ConfigureAwait(false)),
         };
     }
 

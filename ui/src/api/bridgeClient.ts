@@ -2,6 +2,7 @@ import type { WebViewLike } from '../types/webview';
 import type { ApiClient } from './client';
 import {
   RpcErrorCodes,
+  type ActivityQuery,
   type AdminCommandRequest,
   type AdminCommandResult,
   type ComplianceReportInfo,
@@ -15,10 +16,13 @@ import {
   type FeatureInfo,
   type MutationPage,
   type MutationQueryRequest,
+  type NetworkActivityPage,
   type NotificationTopic,
+  type ProcessActivityPage,
   type SafetyStatus,
   type ServerInfo,
   type ServerNotification,
+  type SysmonStatusInfo,
 } from './contracts.gen';
 import { ApiError } from './errors';
 import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
@@ -123,6 +127,18 @@ export class BridgeApiClient implements ApiClient {
 
   getBootPerformance(request: BootPerformanceRequest): Promise<BootPerformanceInfo> {
     return this.request<BootPerformanceInfo>('user.getBootPerformance', request);
+  }
+
+  getSysmonStatus(): Promise<SysmonStatusInfo> {
+    return this.request<SysmonStatusInfo>('user.getSysmonStatus');
+  }
+
+  queryProcessActivity(query: ActivityQuery): Promise<ProcessActivityPage> {
+    return this.request<ProcessActivityPage>('user.queryProcessActivity', query);
+  }
+
+  queryNetworkActivity(query: ActivityQuery): Promise<NetworkActivityPage> {
+    return this.request<NetworkActivityPage>('user.queryNetworkActivity', query);
   }
 
   runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult> {

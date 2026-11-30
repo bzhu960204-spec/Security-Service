@@ -1,4 +1,5 @@
 import type {
+  ActivityQuery,
   AdminCommandRequest,
   AdminCommandResult,
   ComplianceReportInfo,
@@ -11,9 +12,12 @@ import type {
   FeatureInfo,
   MutationPage,
   MutationQueryRequest,
+  NetworkActivityPage,
+  ProcessActivityPage,
   SafetyStatus,
   ServerInfo,
   ServerNotification,
+  SysmonStatusInfo,
 } from './contracts.gen';
 import type { ConnectionState, DesktopPreferences, ShellInfo } from './shell';
 
@@ -35,6 +39,12 @@ export interface ApiClient {
   runComplianceCheck(): Promise<ComplianceReportInfo>;
   /** 最近几次开机的耗时；日志不可读时 available 为 false */
   getBootPerformance(request: BootPerformanceRequest): Promise<BootPerformanceInfo>;
+  /** Sysmon 是否安装、运行，配置是否为推荐配置（T1.11） */
+  getSysmonStatus(): Promise<SysmonStatusInfo>;
+  /** 行为日志：进程启动；无权查看的命令行为 null 且 commandLineRedacted 为 true */
+  queryProcessActivity(query: ActivityQuery): Promise<ProcessActivityPage>;
+  /** 行为日志：网络连接 */
+  queryNetworkActivity(query: ActivityQuery): Promise<NetworkActivityPage>;
   /** 经 UAC 启动 bulwark-cli 执行白名单中的管理员命令（ADR-0009 §5.2） */
   runAdminCommand(request: AdminCommandRequest): Promise<AdminCommandResult>;
   /** 返回取消订阅函数 */
