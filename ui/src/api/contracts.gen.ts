@@ -9,6 +9,29 @@ export interface CallerInfo {
   channel: string;
 }
 
+export type ComplianceCategoryValue = 'Antivirus' | 'Firewall' | 'Encryption' | 'Updates' | 'Accounts' | 'BootSecurity' | 'Hardening';
+
+export interface ComplianceCheckInfo {
+  id: string;
+  title: string;
+  category: ComplianceCategoryValue;
+  severity: ComplianceSeverityValue;
+  status: ComplianceStatusValue;
+  detail: string;
+  recommendation: string | null;
+  remediationId: string | null;
+}
+
+export interface ComplianceReportInfo {
+  collectedAt: string;
+  overall: ComplianceStatusValue;
+  checks: ComplianceCheckInfo[];
+}
+
+export type ComplianceSeverityValue = 'Low' | 'Medium' | 'High';
+
+export type ComplianceStatusValue = 'Pass' | 'Warning' | 'Fail' | 'NotApplicable' | 'Unknown';
+
 export type EventOutcomeValue = 'Observed' | 'Allowed' | 'Blocked' | 'Simulated' | 'Reverted' | 'Failed';
 
 export interface EventPage {
