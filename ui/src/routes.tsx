@@ -4,6 +4,18 @@ import { menuEntries } from './layout/menu';
 import { AboutPage } from './pages/about/AboutPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
+import { SettingsPage } from './pages/settings/SettingsPage';
+
+function pageFor(path: string, label: string) {
+  switch (path) {
+    case '/about':
+      return <AboutPage />;
+    case '/settings':
+      return <SettingsPage />;
+    default:
+      return <PlaceholderPage title={label} />;
+  }
+}
 
 export const routes: RouteObject[] = [
   {
@@ -11,11 +23,9 @@ export const routes: RouteObject[] = [
     element: <AppLayout />,
     children: [
       ...menuEntries.map((entry) =>
-        entry.path === '/about'
-          ? { path: entry.path, element: <AboutPage /> }
-          : entry.path === '/'
-            ? { index: true, element: <PlaceholderPage title={entry.label} /> }
-            : { path: entry.path, element: <PlaceholderPage title={entry.label} /> },
+        entry.path === '/'
+          ? { index: true, element: pageFor(entry.path, entry.label) }
+          : { path: entry.path, element: pageFor(entry.path, entry.label) },
       ),
       { path: '*', element: <NotFoundPage /> },
     ],

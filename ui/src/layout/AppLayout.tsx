@@ -1,6 +1,7 @@
-import { Layout, Menu, Tag } from 'antd';
+import { Layout, Menu } from 'antd';
 import { createElement } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
+import { SafetyBanner } from '../safety/SafetyBanner';
 import { menuEntries } from './menu';
 
 const { Header, Sider, Content } = Layout;
@@ -19,8 +20,7 @@ export function AppLayout() {
     <Layout style={{ minHeight: '100vh' }}>
       <Header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ color: '#fff', fontSize: 18, fontWeight: 600 }}>🛡 壁垒 Bulwark</span>
-        {/* 安全状态横幅的位置，T0.12 接入真实数据 */}
-        <Tag>安全状态：未知</Tag>
+        <SafetyBanner />
       </Header>
       <Layout>
         <Sider width={200} theme="light">

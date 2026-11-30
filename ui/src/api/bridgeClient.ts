@@ -1,6 +1,6 @@
 import type { WebViewLike } from '../types/webview';
 import type { ApiClient } from './client';
-import { RpcErrorCodes, type ServerInfo } from './contracts.gen';
+import { RpcErrorCodes, type SafetyStatus, type ServerInfo } from './contracts.gen';
 import { ApiError } from './errors';
 import type { ConnectionState, ShellInfo } from './shell';
 
@@ -45,6 +45,10 @@ export class BridgeApiClient implements ApiClient {
 
   getServerInfo(): Promise<ServerInfo> {
     return this.request<ServerInfo>('user.getServerInfo');
+  }
+
+  getSafetyStatus(): Promise<SafetyStatus> {
+    return this.request<SafetyStatus>('user.getSafetyStatus');
   }
 
   onConnectionChanged(listener: (state: ConnectionState) => void): () => void {
