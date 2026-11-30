@@ -1,3 +1,4 @@
+using Bulwark.Cli.Panic;
 using Bulwark.Cli.Status;
 using Bulwark.Platform.Windows.Diagnostics;
 using Bulwark.Platform.Windows.Security;
@@ -21,6 +22,9 @@ internal sealed record InstallerContext
     public required IFileDeployer Files { get; init; }
 
     public required IServerInfoProbe ServerInfo { get; init; }
+
+    /// <summary>卸载前通过管理员管道触发紧急开关，撤销壁垒做过的全部改动（T0.12）。</summary>
+    public required IAdminPanicClient Panic { get; init; }
 
     public required InstallLayout Layout { get; init; }
 

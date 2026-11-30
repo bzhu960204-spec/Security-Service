@@ -94,6 +94,26 @@ public sealed class StatusCommandTests
         Assert.Contains("未安装", output.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Status_Reachable_IncludesSafetyCeilingAndSources()
+    {
+        _probe.GetServerInfoAsync(true, Arg.Any<CancellationToken>()).Returns(CreateServerInfo(ApiInfo.Version));
+        _probe.GetSafetyStatusAsync(true, Arg.Any<CancellationToken>()).Returns(new SafetyStatus
+        {
+            Ceiling = SafetyCeiling.Off,
+            Sources = [new SafetySource { Name = "EnvironmentVariable", Ceiling = SafetyCeiling.Off, Detail = "BULWARK_SAFETY_CEILING=Off" }],
+            PanicInProgress = false,
+            DegradedMode = false,
+        });
+        using var output = new StringWriter();
+
+        await StatusCommand.RunAsync(asJson: false, development: true, _services, _probe, output, TestContext.Current.CancellationToken);
+
+        var text = output.ToString();
+        Assert.Contains("安全上限：已完全禁用（Off）", text, StringComparison.Ordinal);
+        Assert.Contains("环境变量 BULWARK_SAFETY_CEILING：Off", text, StringComparison.Ordinal);
+    }
+
     private async Task<(int ExitCode, JsonDocument Json)> RunJsonAsync()
     {
         using var output = new StringWriter();

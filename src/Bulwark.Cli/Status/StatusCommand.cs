@@ -40,13 +40,15 @@ internal static class StatusCommand
         CancellationToken cancellationToken)
     {
         var service = await services.QueryAsync(BulwarkServiceInfo.ServiceName, cancellationToken);
+        var ipc = await ProbeAsync(probe, development, cancellationToken);
         var report = new StatusReport
         {
             Installed = service is not null,
             State = service?.State,
             StartType = service?.StartType,
             BinaryPath = service?.BinaryPath,
-            Ipc = await ProbeAsync(probe, development, cancellationToken),
+            Ipc = ipc,
+            Safety = ipc.Reachable ? await ProbeSafetyAsync(probe, development, cancellationToken) : null,
         };
 
         if (asJson)
@@ -59,6 +61,19 @@ internal static class StatusCommand
         }
 
         return ExitCodes.Success;
+    }
+
+    private static async Task<SafetyStatus?> ProbeSafetyAsync(IServerInfoProbe probe, bool development, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await probe.GetSafetyStatusAsync(development, cancellationToken);
+        }
+        catch (Exception ex) when (ex is BulwarkRpcException or ServerIdentityException)
+        {
+            // 两次连接之间服务停止等情况：只是不显示安全状态
+            return null;
+        }
     }
 
     private static async Task<IpcStatus> ProbeAsync(IServerInfoProbe probe, bool development, CancellationToken cancellationToken)
@@ -110,6 +125,26 @@ internal static class StatusCommand
         else
         {
             await output.WriteLineAsync($"通信：失败（{report.Ipc.Error}）");
+        }
+
+        if (report.Safety is { } safety)
+        {
+            await output.WriteLineAsync($"安全上限：{SafetyText.Describe(safety.Ceiling)}（{safety.Ceiling}）");
+            if (safety.PanicInProgress)
+            {
+                await output.WriteLineAsync("紧急开关：撤销仍在进行");
+            }
+
+            if (safety.DegradedMode)
+            {
+                await output.WriteLineAsync("降级模式：数据目录不受信任");
+            }
+
+            foreach (var source in safety.Sources)
+            {
+                var value = source.Ceiling is { } ceiling ? ceiling.ToString() : "-";
+                await output.WriteLineAsync($"  {SafetyText.SourceName(source.Name)}：{value}（{source.Detail}）");
+            }
         }
     }
 }

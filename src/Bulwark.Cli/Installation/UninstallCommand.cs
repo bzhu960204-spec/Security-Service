@@ -1,5 +1,6 @@
 using System.CommandLine;
 
+using Bulwark.Cli.Panic;
 using Bulwark.Platform.Windows.Services;
 
 namespace Bulwark.Cli.Installation;
@@ -7,6 +8,8 @@ namespace Bulwark.Cli.Installation;
 /// <summary>bulwark-cli uninstall [--purge-data] [--keep-files]：卸载壁垒服务（需要已提权）。尽力而为，有失败时退出码 5。</summary>
 internal static class UninstallCommand
 {
+    internal static readonly TimeSpan UninstallPanicTimeout = TimeSpan.FromMinutes(2);
+
     public static Command Create(Func<InstallerContext> createContext)
     {
         var purgeData = new Option<bool>("--purge-data") { Description = "同时删除数据目录（%ProgramData%\\Bulwark）" };
@@ -52,6 +55,7 @@ internal static class UninstallCommand
 
         if (installed)
         {
+            await RevertAllChangesAsync(context, output, cancellationToken);
             await steps.RunAsync("stop service", "停止服务", () =>
                 context.Services.StopAsync(BulwarkServiceInfo.ServiceName, InstallCommand.ServiceStopTimeout, cancellationToken));
             await steps.RunAsync("delete service", "删除服务", () =>
@@ -91,6 +95,26 @@ internal static class UninstallCommand
 
         await output.WriteLineAsync("卸载完成。");
         return ExitCodes.Success;
+    }
+
+    // 失败只警告，不阻止卸载（T0.12 §7）：服务未运行时没有可撤销的运行时状态，下次也不会再启动
+    private static async Task RevertAllChangesAsync(InstallerContext context, TextWriter output, CancellationToken cancellationToken)
+    {
+        await output.WriteLineAsync("- 撤销壁垒做过的改动（紧急开关）");
+        try
+        {
+            var result = await context.Panic.PanicAsync("卸载", UninstallPanicTimeout, cancellationToken);
+            InstallerLog.UninstallStepCompleted(context.Logger, "panic");
+            if (result.FailedCount > 0)
+            {
+                await output.WriteLineAsync($"  警告：{result.FailedCount} 项改动未能撤销，详细信息见服务日志");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            InstallerLog.UninstallStepFailed(context.Logger, "panic", ex);
+            await output.WriteLineAsync("  警告：无法通过服务撤销改动，继续卸载");
+        }
     }
 
     private sealed class UninstallSteps(InstallerContext context, TextWriter output)

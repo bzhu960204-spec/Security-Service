@@ -67,6 +67,36 @@ public sealed class UninstallCommandTests
     }
 
     [Fact]
+    public async Task Uninstall_ServiceInstalled_PanicsBeforeStoppingAndPanicFailureOnlyWarns()
+    {
+        using var fixture = new InstallerFixture();
+        fixture.Services.QueryAsync(ServiceName, Arg.Any<CancellationToken>()).Returns(new ServiceDetails("Running", "Automatic", null));
+        fixture.Panic.PanicAsync(Arg.Any<string?>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new TimeoutException("slow"));
+
+        var exitCode = await fixture.UninstallAsync();
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Received.InOrder(() =>
+        {
+            fixture.Panic.PanicAsync("卸载", Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+            fixture.Services.StopAsync(ServiceName, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+            fixture.Services.DeleteAsync(ServiceName, Arg.Any<CancellationToken>());
+        });
+        Assert.Contains("警告", fixture.Output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Uninstall_ServiceNotInstalled_DoesNotCallPanic()
+    {
+        using var fixture = new InstallerFixture();
+
+        await fixture.UninstallAsync();
+
+        await fixture.Panic.DidNotReceive().PanicAsync(Arg.Any<string?>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Uninstall_ServiceNotInstalled_CleansFilesAndReturnsSuccess()
     {
         using var fixture = new InstallerFixture();

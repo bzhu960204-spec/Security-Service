@@ -6,4 +6,6 @@ namespace Bulwark.Cli.Status;
 internal interface IServerInfoProbe
 {
     Task<ServerInfo> GetServerInfoAsync(bool development, CancellationToken cancellationToken);
+
+    Task<SafetyStatus> GetSafetyStatusAsync(bool development, CancellationToken cancellationToken);
 }

@@ -3,8 +3,8 @@ using System.Security.Principal;
 using System.Text;
 
 using Bulwark.Core.Safety;
-using Bulwark.Platform.Windows.Security;
 using Bulwark.Platform.Windows.Safety;
+using Bulwark.Platform.Windows.Security;
 using Bulwark.Testing;
 
 namespace Bulwark.Platform.Windows.Tests.Safety;

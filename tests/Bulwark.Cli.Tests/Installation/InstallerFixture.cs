@@ -1,4 +1,5 @@
 using Bulwark.Cli.Installation;
+using Bulwark.Cli.Panic;
 using Bulwark.Cli.Status;
 using Bulwark.Contracts;
 using Bulwark.Platform.Windows.Diagnostics;
@@ -28,6 +29,8 @@ internal sealed class InstallerFixture : IDisposable
         }
 
         Elevation.IsElevated.Returns(elevated);
+        Panic.PanicAsync(Arg.Any<string?>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(new PanicResult { RevertedCount = 0, FailedCount = 0, Items = [] });
         Services.QueryAsync(BulwarkServiceInfo.ServiceName, Arg.Any<CancellationToken>()).Returns((ServiceDetails?)null);
         DataRoot.ProvisionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
         EventLogSources.SourceExistsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
@@ -48,6 +51,7 @@ internal sealed class InstallerFixture : IDisposable
             EventLogSources = EventLogSources,
             Files = Files,
             ServerInfo = ServerInfo,
+            Panic = Panic,
             Layout = new InstallLayout(InstallDirectory, DataRootPath, cliDirectory),
             TimeProvider = TimeProvider.System,
             Logger = NullLogger.Instance,
@@ -65,6 +69,8 @@ internal sealed class InstallerFixture : IDisposable
     public IFileDeployer Files { get; } = Substitute.For<IFileDeployer>();
 
     public IServerInfoProbe ServerInfo { get; } = Substitute.For<IServerInfoProbe>();
+
+    public IAdminPanicClient Panic { get; } = Substitute.For<IAdminPanicClient>();
 
     public InstallerContext Context { get; }
 
