@@ -20,6 +20,18 @@ public sealed class RpcTargetRegistrationTests
         public Task<SafetyStatus> GetSafetyStatusAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<FeatureInfo>> GetFeaturesAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<EventPage> QueryEventsAsync(EventQueryRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<EventStats> GetEventStatsAsync(EventStatsRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<MutationPage> QueryMutationsAsync(MutationQueryRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<CallerInfo> WhoAmIAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new CallerInfo
             {

@@ -14,10 +14,16 @@ internal sealed partial class ConnectionHandler
 {
     private readonly ILogger<ConnectionHandler> logger;
     private readonly IServiceProvider services;
+    private readonly RpcCallContext callContext;
+    private readonly NotificationHub notifications;
     private readonly Func<NamedPipeServerStream, PipeChannel, CallerContext?> readCaller;
 
-    public ConnectionHandler(ILogger<ConnectionHandler> logger, IServiceProvider services)
-        : this(logger, services, CallerIdentityReader.Read)
+    public ConnectionHandler(
+        ILogger<ConnectionHandler> logger,
+        IServiceProvider services,
+        RpcCallContext callContext,
+        NotificationHub notifications)
+        : this(logger, services, callContext, notifications, CallerIdentityReader.Read)
     {
     }
 
@@ -25,10 +31,14 @@ internal sealed partial class ConnectionHandler
     internal ConnectionHandler(
         ILogger<ConnectionHandler> logger,
         IServiceProvider services,
+        RpcCallContext callContext,
+        NotificationHub notifications,
         Func<NamedPipeServerStream, PipeChannel, CallerContext?> readCaller)
     {
         this.logger = logger;
         this.services = services;
+        this.callContext = callContext;
+        this.notifications = notifications;
         this.readCaller = readCaller;
     }
 
@@ -56,12 +66,22 @@ internal sealed partial class ConnectionHandler
 
             var targets = RpcTargetComposer.Compose(caller, services);
 
-            using var rpc = new BulwarkJsonRpc(new HeaderDelimitedMessageHandler(pipe, BulwarkJson.CreateFormatter()), logger);
+            using var rpc = new BulwarkJsonRpc(new HeaderDelimitedMessageHandler(pipe, BulwarkJson.CreateFormatter()), logger, callContext);
             RpcTargetRegistration.Register(rpc, targets);
             rpc.StartListening();
             LogConnected(caller.UserName, caller.UserSid, caller.ProcessId, channel);
 
-            await rpc.Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // 用户管道和管理员管道都登记推送（推送只是提示，不含业务数据，ADR-0009 §4）
+            notifications.Register(rpc);
+            try
+            {
+                await rpc.Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                notifications.Unregister(rpc);
+            }
+
             LogClosed();
         }
         catch (OperationCanceledException)

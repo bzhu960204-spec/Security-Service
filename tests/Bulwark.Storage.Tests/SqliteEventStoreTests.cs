@@ -185,4 +185,155 @@ public sealed class SqliteEventStoreTests
 
         Assert.Empty(loaded);
     }
+
+    [Fact]
+    public async Task CountAsync_From_CountsInclusiveByCategoryAndSeverity()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        await store.AppendAsync(
+        [
+            Event(0, EventCategories.Audit, EventSeverity.Critical),
+            Event(10, EventCategories.Audit, EventSeverity.Info),
+            Event(20, EventCategories.System, EventSeverity.Warning),
+            Event(30, EventCategories.System, EventSeverity.Info),
+        ], Ct);
+
+        var counts = await store.CountAsync(BaseTime.AddMinutes(10), Ct);
+
+        Assert.Equal(3, counts.Total);
+        Assert.Equal(1, counts.ByCategory[EventCategories.Audit]);
+        Assert.Equal(2, counts.ByCategory[EventCategories.System]);
+        Assert.Equal(2, counts.BySeverity[EventSeverity.Info]);
+        Assert.Equal(1, counts.BySeverity[EventSeverity.Warning]);
+        Assert.False(counts.BySeverity.ContainsKey(EventSeverity.Critical));
+    }
+
+    [Fact]
+    public async Task CountAsync_NoEvents_ReturnsZero()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+
+        var counts = await store.CountAsync(BaseTime, Ct);
+
+        Assert.Equal(0, counts.Total);
+        Assert.Empty(counts.ByCategory);
+        Assert.Empty(counts.BySeverity);
+    }
+
+    [Fact]
+    public async Task PruneAsync_OlderThan_DeletesOldEventsExceptKeptCategories()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        await store.AppendAsync(
+        [
+            Event(0, EventCategories.System),
+            Event(1, EventCategories.Audit),
+            Event(2, EventCategories.Mutation),
+            Event(10, EventCategories.System),
+        ], Ct);
+
+        var deleted = await store.PruneAsync(BaseTime.AddMinutes(10), long.MaxValue, [EventCategories.Audit], Ct);
+
+        Assert.Equal(2, deleted);
+        var remaining = await store.QueryAsync(new EventQuery(), Ct);
+        Assert.Equal(["事件 10", "事件 1"], remaining.Select(e => e.Summary));
+    }
+
+    [Fact]
+    public async Task PruneAsync_MaxRows_DeletesOldestNonKeptEventsOnly()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        await store.AppendAsync(
+        [
+            Event(1, EventCategories.Audit),
+            Event(2, EventCategories.System),
+            Event(3, EventCategories.Audit),
+            Event(4, EventCategories.System),
+            Event(5, EventCategories.System),
+            Event(6, EventCategories.System),
+        ], Ct);
+
+        var deleted = await store.PruneAsync(BaseTime.AddMinutes(-1), 2, [EventCategories.Audit], Ct);
+
+        Assert.Equal(2, deleted);
+        var remaining = await store.QueryAsync(new EventQuery(), Ct);
+        Assert.Equal(["事件 6", "事件 5", "事件 3", "事件 1"], remaining.Select(e => e.Summary));
+    }
+
+    [Fact]
+    public async Task PruneAsync_NoKeptCategories_DeletesAllOldEvents()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        await store.AppendAsync([Event(0, EventCategories.Audit), Event(1, EventCategories.System), Event(5)], Ct);
+
+        var deleted = await store.PruneAsync(BaseTime.AddMinutes(5), long.MaxValue, [], Ct);
+
+        Assert.Equal(2, deleted);
+        Assert.Equal(["事件 5"], (await store.QueryAsync(new EventQuery(), Ct)).Select(e => e.Summary));
+    }
+
+    [Fact]
+    public async Task PruneAsync_MoreThanOneBatch_DeletesEverythingInBatches()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        await store.AppendAsync([.. Enumerable.Range(0, 12_001).Select(i => Event(0))], Ct);
+        await store.AppendAsync([Event(10)], Ct);
+
+        var deleted = await store.PruneAsync(BaseTime.AddMinutes(1), long.MaxValue, [EventCategories.Audit], Ct);
+
+        Assert.Equal(12_001, deleted);
+        Assert.Equal(["事件 10"], (await store.QueryAsync(new EventQuery(), Ct)).Select(e => e.Summary));
+    }
+
+    [Fact]
+    public async Task PruneAsync_MaxRowsAcrossBatches_KeepsNewestMaxRows()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        await store.AppendAsync([.. Enumerable.Range(0, 7_000).Select(i => Event(i))], Ct);
+
+        var deleted = await store.PruneAsync(BaseTime.AddMinutes(-1), 1_000, [], Ct);
+
+        Assert.Equal(6_000, deleted);
+        var remaining = await store.QueryAsync(new EventQuery { Limit = 1000 }, Ct);
+        Assert.Equal(1_000, remaining.Count);
+        Assert.Equal("事件 6999", remaining[0].Summary);
+        Assert.Equal("事件 6000", remaining[^1].Summary);
+    }
+
+    [Fact]
+    public async Task PruneAsync_KeepCategoryLooksLikeSql_IsTreatedAsData()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        await store.AppendAsync([Event(0, EventCategories.System)], Ct);
+
+        var deleted = await store.PruneAsync(BaseTime.AddMinutes(1), long.MaxValue, ["x') OR 1=1 --"], Ct);
+
+        Assert.Equal(1, deleted);
+    }
+
+    [Fact]
+    public async Task PruneCategoryAsync_DeletesOnlyThatCategoryBeforeCutoff()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        await store.AppendAsync(
+        [
+            Event(0, EventCategories.Audit),
+            Event(1, EventCategories.System),
+            Event(10, EventCategories.Audit),
+        ], Ct);
+
+        var deleted = await store.PruneCategoryAsync(EventCategories.Audit, BaseTime.AddMinutes(10), Ct);
+
+        Assert.Equal(1, deleted);
+        Assert.Equal(["事件 10", "事件 1"], (await store.QueryAsync(new EventQuery(), Ct)).Select(e => e.Summary));
+    }
 }

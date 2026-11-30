@@ -11,4 +11,13 @@ public interface IAdminApi
     /// 调用方取消只是不再等待，撤销照常继续。
     /// </summary>
     Task<PanicResult> PanicAsync(PanicRequest request, CancellationToken cancellationToken);
+
+    /// <summary>修改功能的配置模式（ADR-0009 §1.3）。不会提高安全上限：有效模式仍受上限夹取。</summary>
+    Task SetFeatureModeAsync(SetFeatureModeRequest request, CancellationToken cancellationToken);
+
+    /// <summary>清零连续失败计数并重新评估功能；有效模式为 Disabled → FeatureDisabled。</summary>
+    Task RestartFeatureAsync(FeatureRequest request, CancellationToken cancellationToken);
+
+    /// <summary>经改动闸门撤销一条改动记录（ADR-0004 §4）。</summary>
+    Task<MutationResult> RevertMutationAsync(RevertMutationRequest request, CancellationToken cancellationToken);
 }

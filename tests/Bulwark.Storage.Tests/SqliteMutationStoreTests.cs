@@ -39,6 +39,59 @@ public sealed class SqliteMutationStoreTests
     }
 
     [Fact]
+    public async Task MarkUnknownAsync_PendingRecord_BecomesUnknownAndRevertible()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        var id = await store.InsertPendingAsync(Pending(context, new UndoRecord("registry.value", "{}")), Ct);
+
+        await store.MarkUnknownAsync(id, Ct);
+
+        Assert.Equal(MutationStatus.Unknown, (await LoadAsync(store, id)).Status);
+        Assert.Equal(id, Assert.Single(await store.GetRevertibleAsync(Ct)).Id);
+    }
+
+    [Fact]
+    public async Task MarkUnknownAsync_MissingRecord_Throws()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.MarkUnknownAsync(42, Ct));
+    }
+
+    [Fact]
+    public async Task QueryAsync_BeforeIdAndLimit_PagesNewestFirst()
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+        var ids = new List<long>();
+        for (var i = 0; i < 5; i++)
+        {
+            ids.Add(await store.InsertPendingAsync(Pending(context), Ct));
+        }
+
+        var page1 = await store.QueryAsync(null, 2, Ct);
+        var page2 = await store.QueryAsync(page1[^1].Id, 2, Ct);
+        var page3 = await store.QueryAsync(page2[^1].Id, 2, Ct);
+
+        Assert.Equal([ids[4], ids[3]], page1.Select(r => r.Id));
+        Assert.Equal([ids[2], ids[1]], page2.Select(r => r.Id));
+        Assert.Equal([ids[0]], page3.Select(r => r.Id));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task QueryAsync_LimitBelowOne_Throws(int limit)
+    {
+        var (context, store) = await CreateAsync();
+        using var _ = context;
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.QueryAsync(null, limit, Ct));
+    }
+
+    [Fact]
     public async Task InsertPendingAsync_ThenGet_RoundTripsAllFields()
     {
         var (context, store) = await CreateAsync();

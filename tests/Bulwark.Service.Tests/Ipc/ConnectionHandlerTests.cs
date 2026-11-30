@@ -18,7 +18,8 @@ public sealed class ConnectionHandlerTests
         var logs = new CapturingLoggerProvider();
         using var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         using var services = new ServiceCollection().BuildServiceProvider();
-        var handler = new ConnectionHandler(factory.CreateLogger<ConnectionHandler>(), services, readCaller);
+        using var hub = new NotificationHub(TimeProvider.System, factory.CreateLogger<NotificationHub>());
+        var handler = new ConnectionHandler(factory.CreateLogger<ConnectionHandler>(), services, new RpcCallContext(), hub, readCaller);
 
         var pipeName = "bulwark-test-" + Guid.NewGuid().ToString("N");
         await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);

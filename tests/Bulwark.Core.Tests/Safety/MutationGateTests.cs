@@ -332,6 +332,68 @@ public sealed class MutationGateTests : IDisposable
         Assert.Equal(MutationDisposition.Failed, outcome.Disposition);
     }
 
+    [Fact]
+    public async Task Execute_ApplyCancelled_MarksRecordUnknownAndRethrows()
+    {
+        _modes.Mode = FeatureMode.Enforce;
+        var mutation = new RecordingMutation(MutationKind.Remediate) { ApplyThrows = new OperationCanceledException() };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _gate.ExecuteAsync(mutation, Context, Ct));
+
+        // 本次运行中的紧急开关能撤销它（T0.11 O2）
+        var record = Assert.Single(_store.Records);
+        Assert.Equal(MutationStatus.Unknown, record.Status);
+        Assert.Equal(record.Id, Assert.Single(await _store.GetRevertibleAsync(Ct)).Id);
+    }
+
+    [Fact]
+    public async Task Execute_ApplyThrows_ErrorIsFixedTextWithoutExceptionMessage()
+    {
+        _modes.Mode = FeatureMode.Enforce;
+        var mutation = new RecordingMutation(MutationKind.Intercept) { ApplyThrows = new IOException(@"secret C:\Users\x\path") };
+
+        var outcome = await _gate.ExecuteAsync(mutation, Context, Ct);
+
+        Assert.Equal("执行失败", outcome.Error);
+        Assert.Contains("secret", _store.Records.Single().Error, StringComparison.Ordinal);
+        var e = Assert.Single(_events.Events);
+        Assert.DoesNotContain("secret", e.DataJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", e.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Revert_HandlerThrows_ErrorIsFixedTextWithoutExceptionMessage()
+    {
+        using var gate = new MutationGate(
+            _modes,
+            _store,
+            _events,
+            [new RecordingUndoHandler { FailWhen = _ => true }],
+            _time,
+            NullLogger<MutationGate>.Instance);
+        var id = _store.Add(AppliedRecord(new UndoRecord("test.undo", "{}")));
+
+        var outcome = await gate.RevertAsync(id, Context, Ct);
+
+        Assert.Equal(MutationDisposition.Failed, outcome.Disposition);
+        Assert.Equal("撤销失败", outcome.Error);
+        var record = _store.Records.Single();
+        Assert.Equal(MutationStatus.RevertFailed, record.Status);
+        Assert.Contains("revert failed", record.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("revert failed", Assert.Single(_events.Events).DataJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Revert_NoHandlerForUndoType_ErrorDoesNotExposeUndoType()
+    {
+        var id = _store.Add(AppliedRecord(new UndoRecord("internal.type", "{}")));
+
+        var outcome = await _gate.RevertAsync(id, Context, Ct);
+
+        Assert.Equal("没有对应的撤销程序", outcome.Error);
+        Assert.Contains("internal.type", _store.Records.Single().Error, StringComparison.Ordinal);
+    }
+
     private MutationRecord AppliedRecord(UndoRecord? undo) => new()
     {
         Feature = RecordingMutation.TestFeature,

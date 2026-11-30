@@ -1,5 +1,6 @@
 using Bulwark.Core.Events;
 using Bulwark.Core.Safety;
+using Bulwark.Core.Tests.Features;
 
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -22,7 +23,7 @@ public sealed class PanicCoordinatorTests : IDisposable
     {
         _undo = new RecordingUndoHandler { FailWhen = u => u.PayloadJson == "fail" };
         _gate = new MutationGate(
-            new FeatureModeProvider(new Dictionary<FeatureId, FeatureMode> { [RecordingMutation.TestFeature] = FeatureMode.Enforce }, _state),
+            new FeatureModeProvider(new InMemoryFeatureModeConfiguration((RecordingMutation.TestFeature, FeatureMode.Enforce)), _state),
             _store,
             _events,
             [_undo],
@@ -62,7 +63,9 @@ public sealed class PanicCoordinatorTests : IDisposable
         Assert.Equal(["c", "a"], _undo.Reverted);
         Assert.Equal(2, outcome.RevertedCount);
         Assert.Equal(1, outcome.FailedCount);
-        Assert.Contains(outcome.Items, i => !i.Succeeded);
+        var failedItem = Assert.Single(outcome.Items, i => !i.Succeeded);
+        // 面向用户的错误是固定短句，不含异常消息（T0.11 O3）
+        Assert.Equal("撤销失败", failedItem.Error);
     }
 
     [Fact]

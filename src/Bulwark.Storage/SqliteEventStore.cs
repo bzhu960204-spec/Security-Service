@@ -1,3 +1,6 @@
+using System.Data.Common;
+using System.Globalization;
+
 using Bulwark.Core.Events;
 using Bulwark.Core.Safety;
 
@@ -8,6 +11,7 @@ namespace Bulwark.Storage;
 public sealed class SqliteEventStore(SqliteConnectionFactory connectionFactory) : IEventStore
 {
     private const int MaxLimit = 1000;
+    private const long PruneBatchSize = 5000;
 
     private const string InsertSql = """
         INSERT INTO events (occurred_at, category, kind, severity, feature, effective_mode, outcome,
@@ -81,6 +85,112 @@ public sealed class SqliteEventStore(SqliteConnectionFactory connectionFactory) 
         return rows.Select(ToEvent).ToList();
     }
 
+    public async Task<EventCounts> CountAsync(DateTimeOffset from, CancellationToken cancellationToken)
+    {
+        var parameters = new { From = UnixMillis.ToUnixMs(from) };
+
+        await using var connection = await connectionFactory.OpenAsync(cancellationToken);
+        var byCategory = await connection.QueryAsync<CountRow<string>>(new CommandDefinition(
+            "SELECT category AS Key, COUNT(*) AS Count FROM events WHERE occurred_at >= @From GROUP BY category;",
+            parameters,
+            cancellationToken: cancellationToken));
+        var bySeverity = await connection.QueryAsync<CountRow<long>>(new CommandDefinition(
+            "SELECT severity AS Key, COUNT(*) AS Count FROM events WHERE occurred_at >= @From GROUP BY severity;",
+            parameters,
+            cancellationToken: cancellationToken));
+
+        var categories = byCategory.ToDictionary(r => r.Key, r => r.Count, StringComparer.Ordinal);
+        var severities = bySeverity.ToDictionary(r => (EventSeverity)r.Key, r => r.Count);
+        return new EventCounts(categories.Values.Sum(), categories, severities);
+    }
+
+    public async Task<long> PruneAsync(
+        DateTimeOffset olderThan,
+        long maxRows,
+        IReadOnlyCollection<string> keepCategories,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(keepCategories);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxRows);
+
+        // 类别数量由调用方固定（代码中的常量），按数量生成参数名；参数值仍然是参数（T1.18 §3）
+        var parameters = new DynamicParameters();
+        var keepNames = new List<string>(keepCategories.Count);
+        foreach (var category in keepCategories)
+        {
+            var name = string.Create(CultureInfo.InvariantCulture, $"@k{keepNames.Count}");
+            keepNames.Add(name);
+            parameters.Add(name, category);
+        }
+
+        var notKept = keepNames.Count == 0 ? "1 = 1" : $"category NOT IN ({string.Join(", ", keepNames)})";
+        parameters.Add("@OlderThan", UnixMillis.ToUnixMs(olderThan));
+
+        await using var connection = await connectionFactory.OpenAsync(cancellationToken);
+        var deleted = await DeleteInBatchesAsync(
+            connection,
+            $"SELECT id FROM events WHERE occurred_at < @OlderThan AND {notKept} ORDER BY id LIMIT @Batch",
+            parameters,
+            long.MaxValue,
+            cancellationToken);
+
+        // 行数上限只统计、只删除不在 keepCategories 中的事件：保留类别有自己的保留期，不应挤占或被挤占
+        var remaining = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            $"SELECT COUNT(*) FROM events WHERE {notKept};", parameters, cancellationToken: cancellationToken));
+        if (remaining > maxRows)
+        {
+            deleted += await DeleteInBatchesAsync(
+                connection,
+                $"SELECT id FROM events WHERE {notKept} ORDER BY id LIMIT @Batch",
+                parameters,
+                remaining - maxRows,
+                cancellationToken);
+        }
+
+        return deleted;
+    }
+
+    public async Task<long> PruneCategoryAsync(string category, DateTimeOffset olderThan, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(category);
+
+        var parameters = new DynamicParameters();
+        parameters.Add("@Category", category);
+        parameters.Add("@OlderThan", UnixMillis.ToUnixMs(olderThan));
+
+        await using var connection = await connectionFactory.OpenAsync(cancellationToken);
+        return await DeleteInBatchesAsync(
+            connection,
+            "SELECT id FROM events WHERE category = @Category AND occurred_at < @OlderThan ORDER BY id LIMIT @Batch",
+            parameters,
+            long.MaxValue,
+            cancellationToken);
+    }
+
+    // 每批一个短事务，避免长时间阻塞写入（ADR-0009 §2.3）
+    private static async Task<long> DeleteInBatchesAsync(
+        DbConnection connection,
+        string selectIds,
+        DynamicParameters parameters,
+        long limit,
+        CancellationToken cancellationToken)
+    {
+        var sql = $"DELETE FROM events WHERE id IN ({selectIds});";
+        long deleted = 0;
+        while (deleted < limit)
+        {
+            parameters.Add("@Batch", Math.Min(PruneBatchSize, limit - deleted));
+            var affected = await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken));
+            deleted += affected;
+            if (affected == 0)
+            {
+                break;
+            }
+        }
+
+        return deleted;
+    }
+
     private static SecurityEvent ToEvent(EventRow row) => new()
     {
         Id = row.Id,
@@ -97,6 +207,8 @@ public sealed class SqliteEventStore(SqliteConnectionFactory connectionFactory) 
         CorrelationId = row.CorrelationId,
         ActorSid = row.ActorSid,
     };
+
+    private sealed record CountRow<TKey>(TKey Key, long Count);
 
     private sealed record EventRow(
         long Id,

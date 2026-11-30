@@ -7,6 +7,8 @@ namespace Bulwark.Storage;
 /// <summary>mutations 表（ADR-0005 §6）。所有 SQL 都是固定文本 + 参数。</summary>
 public sealed class SqliteMutationStore(SqliteConnectionFactory connectionFactory) : IMutationStore
 {
+    private const int MaxQueryLimit = 1000;
+
     private const string SelectColumns = """
         SELECT id AS Id, feature AS Feature, kind AS Kind, subject AS Subject, description AS Description,
                undo_type AS UndoType, undo_payload_json AS UndoPayloadJson, status AS Status, error AS Error,
@@ -61,6 +63,12 @@ public sealed class SqliteMutationStore(SqliteConnectionFactory connectionFactor
             new { Id = id, Status = MutationStatus.Failed.ToString(), Error = errorMessage },
             cancellationToken);
 
+    public Task MarkUnknownAsync(long id, CancellationToken cancellationToken) =>
+        UpdateAsync(
+            "UPDATE mutations SET status = @Status WHERE id = @Id;",
+            new { Id = id, Status = MutationStatus.Unknown.ToString() },
+            cancellationToken);
+
     public Task MarkRevertedAsync(long id, DateTimeOffset revertedAt, CancellationToken cancellationToken) =>
         UpdateAsync(
             "UPDATE mutations SET status = @Status, reverted_at = @At WHERE id = @Id;",
@@ -98,6 +106,18 @@ public sealed class SqliteMutationStore(SqliteConnectionFactory connectionFactor
             "UPDATE mutations SET status = @Unknown WHERE status = @Pending;",
             new { Unknown = MutationStatus.Unknown.ToString(), Pending = MutationStatus.Pending.ToString() },
             cancellationToken: cancellationToken));
+    }
+
+    public async Task<IReadOnlyList<MutationRecord>> QueryAsync(long? beforeId, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        await using var connection = await connectionFactory.OpenAsync(cancellationToken);
+        var rows = await connection.QueryAsync<MutationRow>(new CommandDefinition(
+            SelectColumns + " WHERE (@BeforeId IS NULL OR id < @BeforeId) ORDER BY id DESC LIMIT @Limit;",
+            new { BeforeId = beforeId, Limit = Math.Min(limit, MaxQueryLimit) },
+            cancellationToken: cancellationToken));
+        return rows.Select(ToRecord).ToList();
     }
 
     private async Task UpdateAsync(string sql, object parameters, CancellationToken cancellationToken)
