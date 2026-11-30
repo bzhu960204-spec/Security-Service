@@ -10,3 +10,8 @@ export interface ConnectionState {
   connected: boolean;
   reason?: string | null;
 }
+
+/** Desktop 本地设置（shell.getPreferences / shell.setPreferences），不经过服务 */
+export interface DesktopPreferences {
+  notificationsEnabled: boolean;
+}

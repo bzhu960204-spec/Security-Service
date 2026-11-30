@@ -3,6 +3,7 @@ import { AppLayout } from './layout/AppLayout';
 import { menuEntries } from './layout/menu';
 import { AboutPage } from './pages/about/AboutPage';
 import { CompliancePage } from './pages/compliance/CompliancePage';
+import { EventsPage } from './pages/events/EventsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/settings/SettingsPage';
@@ -13,6 +14,8 @@ function pageFor(path: string, label: string) {
       return <AboutPage />;
     case '/compliance':
       return <CompliancePage />;
+    case '/events':
+      return <EventsPage />;
     case '/settings':
       return <SettingsPage />;
     default:

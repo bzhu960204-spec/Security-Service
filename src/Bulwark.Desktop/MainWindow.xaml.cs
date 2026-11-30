@@ -31,6 +31,8 @@ public sealed partial class MainWindow : Window
     private WebView2? _webView;
     private bool _allowDataNavigation;
     private bool _exiting;
+    private bool _pageLoaded;
+    private string? _pendingRoute;
 
     internal MainWindow(
         DesktopOptions options,
@@ -55,6 +57,22 @@ public sealed partial class MainWindow : Window
     {
         _exiting = true;
         Close();
+    }
+
+    /// <summary>
+    /// 让网页跳转到应用内路由（点击系统通知后打开事件页面，T1.13）。必须在 UI 线程上调用。
+    /// 页面尚未加载时记下路由：尚未导航则直接导航到该路由，否则在加载完成后发送 shell.navigate。
+    /// </summary>
+    internal void NavigateTo(string route)
+    {
+        var message = _dispatcher.CreateNavigateEvent(route);
+        if (_pageLoaded)
+        {
+            PostToPage(message);
+            return;
+        }
+
+        _pendingRoute = route;
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -114,7 +132,7 @@ public sealed partial class MainWindow : Window
         core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
         core.DownloadStarting += (_, args) => args.Cancel = true;
         core.WebMessageReceived += OnWebMessageReceived;
-        core.NavigationCompleted += (_, _) => PushConnectionState();
+        core.NavigationCompleted += (_, _) => OnPageLoaded();
 
         Navigate(core);
     }
@@ -133,9 +151,13 @@ public sealed partial class MainWindow : Window
 
     private void Navigate(CoreWebView2 core)
     {
+        // 哈希路由（ADR-0008 §1）：有待跳转的路由时直接导航到它
+        var fragment = _pendingRoute is { } route ? "#" + route : string.Empty;
+        _pendingRoute = null;
+
         if (_options.Development)
         {
-            core.Navigate(DevelopmentUrl);
+            core.Navigate(DevelopmentUrl + fragment);
             return;
         }
 
@@ -148,7 +170,7 @@ public sealed partial class MainWindow : Window
         }
 
         core.SetVirtualHostNameToFolderMapping(VirtualHostName, uiDirectory, CoreWebView2HostResourceAccessKind.Deny);
-        core.Navigate($"{DesktopOptions.ProductionOrigin}/index.html");
+        core.Navigate($"{DesktopOptions.ProductionOrigin}/index.html{fragment}");
     }
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
@@ -194,6 +216,17 @@ public sealed partial class MainWindow : Window
         Dispatcher.InvokeAsync(() => PostToPage(_dispatcher.CreateServerNotificationEvent(e.Notification)));
 
     // 页面加载完成时补发一次当前状态，避免错过加载前已经发生的变化
+    private void OnPageLoaded()
+    {
+        _pageLoaded = true;
+        PushConnectionState();
+        if (_pendingRoute is { } route)
+        {
+            _pendingRoute = null;
+            PostToPage(_dispatcher.CreateNavigateEvent(route));
+        }
+    }
+
     private void PushConnectionState() =>
         PostConnectionEvent(_connection.IsConnected, _connection.DisconnectReason);
 
