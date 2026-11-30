@@ -14,6 +14,20 @@ dotnet format Bulwark.slnx --verify-no-changes
 
 一键执行全部检查：`eng\verify.cmd`。
 
+## 发布与安装（只在测试虚拟机中执行）
+
+```cmd
+cd ui && npm.cmd run build && cd ..
+eng\publish.cmd
+rem 管理员终端：
+bulwark-cli install --from artifacts\publish
+bulwark-cli status
+rem 从安装目录以外运行：
+bulwark-cli uninstall --purge-data
+```
+
+目标电脑需要安装 .NET 10 桌面运行时。公司电脑上禁止执行 `install` / `uninstall`（见 [AGENTS.md](AGENTS.md) §2.3）。
+
 ## 文档
 
 - [AGENTS.md](AGENTS.md)：编码规范与工作流程（所有开发会话必读）
