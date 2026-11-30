@@ -1,6 +1,7 @@
 using System.CommandLine;
 
 using Bulwark.Cli.Admin;
+using Bulwark.Cli.Autostart;
 using Bulwark.Cli.Compliance;
 using Bulwark.Cli.Features;
 using Bulwark.Cli.Installation;
@@ -74,6 +75,7 @@ var rootCommand = new RootCommand("壁垒命令行工具")
     UninstallCommand.Create(CreateInstallerContext),
     PanicCommand.Create(CreatePanicContext),
     ComplianceCommand.Create(() => new ComplianceClient()),
+    AutostartCommand.Create(() => new AutostartClient()),
     FeatureCommand.Create(CreateAdminContext),
     MutationCommand.Create(CreateAdminContext),
 };

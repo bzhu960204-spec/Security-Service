@@ -38,6 +38,9 @@ public sealed class RpcTargetRegistrationTests
         public Task<ComplianceReportInfo> RunComplianceCheckAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<AutostartListInfo> GetAutostartEntriesAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<CallerInfo> WhoAmIAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new CallerInfo
             {

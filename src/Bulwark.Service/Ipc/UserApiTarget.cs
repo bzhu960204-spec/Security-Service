@@ -5,6 +5,7 @@ using Bulwark.Core;
 using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Events;
 using Bulwark.Core.Safety;
+using Bulwark.Service.Autostart;
 using Bulwark.Service.Compliance;
 using Bulwark.Service.Events;
 using Bulwark.Service.Features;
@@ -27,6 +28,7 @@ internal sealed partial class UserApiTarget(
     IEventStore events,
     IMutationStore mutations,
     ComplianceService compliance,
+    AutostartQueryService autostart,
     ICorrelationContext correlation,
     TimeProvider timeProvider,
     ILogger<UserApiTarget> logger) : IUserApi
@@ -163,6 +165,12 @@ internal sealed partial class UserApiTarget(
         await AuditRunComplianceCheckAsync();
         var report = await compliance.RunAsync("user", cancellationToken);
         return ComplianceContractMapper.ToContract(report);
+    }
+
+    public async Task<AutostartListInfo> GetAutostartEntriesAsync(CancellationToken cancellationToken)
+    {
+        var snapshot = await autostart.GetAsync(cancellationToken);
+        return AutostartContractMapper.ToContract(snapshot, AccountNames.Resolve);
     }
 
     private async Task AuditRunComplianceCheckAsync()
