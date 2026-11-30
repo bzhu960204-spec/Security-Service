@@ -12,6 +12,8 @@ internal sealed class NullMutationStore : IMutationStore
 
     public Task MarkFailedAsync(long id, string errorMessage, CancellationToken cancellationToken) => Task.CompletedTask;
 
+    public Task MarkUnknownAsync(long id, CancellationToken cancellationToken) => Task.CompletedTask;
+
     public Task MarkRevertedAsync(long id, DateTimeOffset revertedAt, CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task MarkRevertFailedAsync(long id, string errorMessage, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -22,4 +24,7 @@ internal sealed class NullMutationStore : IMutationStore
         Task.FromResult<IReadOnlyList<MutationRecord>>([]);
 
     public Task<int> MarkPendingAsUnknownAsync(CancellationToken cancellationToken) => Task.FromResult(0);
+
+    public Task<IReadOnlyList<MutationRecord>> QueryAsync(long? beforeId, int limit, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<MutationRecord>>([]);
 }

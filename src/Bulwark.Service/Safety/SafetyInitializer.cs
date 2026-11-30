@@ -1,14 +1,18 @@
 using System.Text.Json;
 
+using Bulwark.Contracts;
 using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Events;
 using Bulwark.Core.Hosting;
 using Bulwark.Core.Safety;
-using Bulwark.Core.Settings;
 using Bulwark.Platform.Windows.Safety;
+using Bulwark.Service.Features;
+using Bulwark.Service.Ipc;
 
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+
+using SafetyCeiling = Bulwark.Core.Safety.SafetyCeiling;
 
 namespace Bulwark.Service.Safety;
 
@@ -23,8 +27,9 @@ internal sealed partial class SafetyInitializer(
     SafetyInputsCollector collector,
     IPanicFlagStore panicFlag,
     IMutationStore mutations,
-    ISettingsStore settings,
+    FeatureModeConfiguration featureModes,
     IEventStore events,
+    INotificationPublisher notifications,
     IEnumerable<IUndoHandler> undoHandlers,
     IEnumerable<IPanicHandler> panicHandlers,
     IHostApplicationLifetime lifetime,
@@ -61,7 +66,8 @@ internal sealed partial class SafetyInitializer(
         await RecordCeilingAsync(resolution, "安全上限", cancellationToken);
         state.Changed += OnCeilingChanged;
 
-        var modes = new FeatureModeProvider(await ReadConfiguredModesAsync(cancellationToken), state);
+        await featureModes.LoadAsync(cancellationToken);
+        var modes = new FeatureModeProvider(featureModes, state);
         var gate = new MutationGate(modes, mutations, events, undoHandlers, timeProvider, loggerFactory.CreateLogger<MutationGate>());
         var panic = new PanicCoordinator(
             panicFlag,
@@ -78,11 +84,12 @@ internal sealed partial class SafetyInitializer(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    // M1 的功能宿主也会订阅 Changed 以停止功能；这里只负责记录
+    // FeatureSupervisor 另外订阅 Changed 以停止功能；这里只负责记录和推送。不得抛出
     private void OnCeilingChanged(object? sender, SafetyResolution resolution)
     {
         LogResolution(resolution, initial: false);
         _ = RecordCeilingAsync(resolution, "安全上限已降低", CancellationToken.None);
+        notifications.Publish(new ServerNotification { Topic = NotificationTopic.SafetyChanged });
     }
 
     private void LogResolution(SafetyResolution resolution, bool initial)
@@ -105,29 +112,6 @@ internal sealed partial class SafetyInitializer(
         {
             LogCeilingLowered(resolution.Ceiling);
         }
-    }
-
-    private async Task<IReadOnlyDictionary<FeatureId, FeatureMode>> ReadConfiguredModesAsync(CancellationToken cancellationToken)
-    {
-        var configured = new Dictionary<FeatureId, FeatureMode>();
-        foreach (var feature in FeatureCatalog.All)
-        {
-            try
-            {
-                if (await settings.GetAsync<FeatureMode?>($"feature.{feature.Value}.mode", cancellationToken) is { } mode
-                    && Enum.IsDefined(mode))
-                {
-                    configured[feature] = mode;
-                }
-            }
-            catch (JsonException ex)
-            {
-                // 无法解析时使用默认模式 Audit（ADR-0004 §1）
-                LogInvalidFeatureMode(ex, feature.Value);
-            }
-        }
-
-        return configured;
     }
 
     // 写事件失败只记录 Error，不影响启动
@@ -176,9 +160,6 @@ internal sealed partial class SafetyInitializer(
 
     [LoggerMessage(EventId = LogEventIds.SafetyCeilingLowered, Level = LogLevel.Warning, Message = "Safety ceiling is {Ceiling}")]
     private partial void LogCeilingLowered(SafetyCeiling ceiling);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Configured mode for feature {Feature} is invalid; using Audit")]
-    private partial void LogInvalidFeatureMode(Exception exception, string feature);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to write the safety.ceiling event")]
     private partial void LogEventWriteFailed(Exception exception);

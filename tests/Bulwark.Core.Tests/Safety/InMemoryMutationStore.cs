@@ -38,6 +38,9 @@ internal sealed class InMemoryMutationStore : IMutationStore
     public Task MarkFailedAsync(long id, string errorMessage, CancellationToken cancellationToken) =>
         Update(id, r => r with { Status = MutationStatus.Failed, Error = errorMessage });
 
+    public Task MarkUnknownAsync(long id, CancellationToken cancellationToken) =>
+        Update(id, r => r with { Status = MutationStatus.Unknown });
+
     public Task MarkRevertedAsync(long id, DateTimeOffset revertedAt, CancellationToken cancellationToken) =>
         Update(id, r => r with { Status = MutationStatus.Reverted, RevertedAt = revertedAt });
 
@@ -79,6 +82,19 @@ internal sealed class InMemoryMutationStore : IMutationStore
             }
 
             return Task.FromResult(count);
+        }
+    }
+
+    public Task<IReadOnlyList<MutationRecord>> QueryAsync(long? beforeId, int limit, CancellationToken cancellationToken)
+    {
+        lock (_sync)
+        {
+            IReadOnlyList<MutationRecord> result = _records
+                .Where(r => beforeId is null || r.Id < beforeId)
+                .OrderByDescending(r => r.Id)
+                .Take(limit)
+                .ToList();
+            return Task.FromResult(result);
         }
     }
 

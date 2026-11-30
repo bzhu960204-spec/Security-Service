@@ -25,6 +25,12 @@ public sealed class RpcTargetComposerTests
             .AddSingleton<Service.Safety.SafetyRuntime>()
             .AddSingleton(Service.Safety.DataRootStatus.Trusted)
             .AddSingleton(Substitute.For<Core.Events.IEventStore>())
+            .AddSingleton(Substitute.For<Core.Safety.IMutationStore>())
+            .AddSingleton(Substitute.For<Core.Features.IFeatureModeConfiguration>())
+            .AddSingleton(new Service.Features.FeatureRegistry([], []))
+            .AddSingleton<Service.Features.FeatureSupervisor>()
+            .AddSingleton<INotificationPublisher>(new RecordingNotificationPublisher())
+            .AddSingleton<Core.Diagnostics.ICorrelationContext>(new RpcCallContext())
             .AddLogging()
             .BuildServiceProvider();
     }

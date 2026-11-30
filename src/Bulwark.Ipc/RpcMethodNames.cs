@@ -6,6 +6,9 @@ public static class RpcMethodNames
     public const string UserPrefix = "user.";
     public const string AdminPrefix = "admin.";
 
+    /// <summary>服务端向客户端发送通知（IClientCallbacks）时使用的前缀（ADR-0009 §4）。</summary>
+    public const string ClientPrefix = "client.";
+
     private const string AsyncSuffix = "Async";
 
     /// <summary>去掉 Async 后缀 → 首字母小写 → 加前缀。</summary>

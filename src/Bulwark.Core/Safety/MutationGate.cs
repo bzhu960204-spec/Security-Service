@@ -14,6 +14,10 @@ public sealed partial class MutationGate : IMutationGate, IDisposable
 {
     private const int MaxErrorLength = 500;
 
+    // 面向调用方的错误字段只能是固定中文短句，不含异常消息（ADR-0009 §5.3、T0.11 O3）
+    private const string ApplyFailedError = "执行失败";
+    private const string RevertFailedError = "撤销失败";
+
     private readonly IFeatureModeProvider _modes;
     private readonly IMutationStore _store;
     private readonly IEventStore _events;
@@ -98,13 +102,15 @@ public sealed partial class MutationGate : IMutationGate, IDisposable
             }
 
             string? error = null;
+            string? storedError = null;
             if (record.Undo is null)
             {
                 error = "该改动没有撤销信息";
             }
             else if (!_undoHandlers.TryGetValue(record.Undo.UndoType, out var handler))
             {
-                error = $"没有可处理“{record.Undo.UndoType}”的撤销程序";
+                error = "没有对应的撤销程序";
+                storedError = $"No undo handler registered for '{record.Undo.UndoType}'";
             }
             else
             {
@@ -119,13 +125,16 @@ public sealed partial class MutationGate : IMutationGate, IDisposable
                 catch (Exception ex)
                 {
                     LogRevertFailed(ex, record.Id);
-                    error = Truncate(ex.Message);
+                    // 原始异常消息只写入 mutations.error 和诊断日志；面向调用方的是固定短句（ADR-0009 §5.3）
+                    error = RevertFailedError;
+                    storedError = Truncate(ex.Message);
                 }
             }
 
             if (error is not null)
             {
-                await TryStoreAsync(() => _store.MarkRevertFailedAsync(record.Id, error, CancellationToken.None), record.Id).ConfigureAwait(false);
+                var toStore = storedError ?? error;
+                await TryStoreAsync(() => _store.MarkRevertFailedAsync(record.Id, toStore, CancellationToken.None), record.Id).ConfigureAwait(false);
                 await AppendEventAsync(record, mode, context, EventKinds.MutationRevertFailed, EventOutcome.Failed,
                     EventSeverity.Warning, $"撤销失败：{record.Description}", error).ConfigureAwait(false);
                 return new MutationOutcome(MutationDisposition.Failed, mode, record.Id, error);
@@ -235,17 +244,19 @@ public sealed partial class MutationGate : IMutationGate, IDisposable
         }
         catch (OperationCanceledException)
         {
-            // 可能已部分执行：保留 Pending，下次启动时变为 Unknown，仍可被撤销
+            // 可能已部分执行：立即标为 Unknown，使本次运行中的紧急开关也能撤销它（T0.11 O2）
+            await TryStoreAsync(() => _store.MarkUnknownAsync(id, CancellationToken.None), id).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
         {
             LogApplyFailed(ex, id, mutation.Feature.Value);
-            var error = Truncate(ex.Message);
-            await TryStoreAsync(() => _store.MarkFailedAsync(id, error, CancellationToken.None), id).ConfigureAwait(false);
+            // 原始异常消息只写入 mutations.error 和诊断日志；面向调用方的是固定短句（ADR-0009 §5.3）
+            var storedError = Truncate(ex.Message);
+            await TryStoreAsync(() => _store.MarkFailedAsync(id, storedError, CancellationToken.None), id).ConfigureAwait(false);
             await AppendEventAsync(mutation, mode, context, EventKinds.MutationFailed, EventOutcome.Failed,
-                EventSeverity.Warning, $"执行失败：{mutation.Description}", error, id).ConfigureAwait(false);
-            return new MutationOutcome(MutationDisposition.Failed, mode, id, error);
+                EventSeverity.Warning, $"执行失败：{mutation.Description}", ApplyFailedError, id).ConfigureAwait(false);
+            return new MutationOutcome(MutationDisposition.Failed, mode, id, ApplyFailedError);
         }
 
         await TryStoreAsync(() => _store.MarkAppliedAsync(id, _timeProvider.GetUtcNow(), CancellationToken.None), id).ConfigureAwait(false);

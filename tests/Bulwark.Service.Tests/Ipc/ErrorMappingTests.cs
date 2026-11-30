@@ -45,7 +45,7 @@ public sealed class ErrorMappingTests
         {
             var logger = logs.CreateLogger("test");
             var (serverStream, clientStream) = FullDuplexStream.CreatePair();
-            server = new BulwarkJsonRpc(new HeaderDelimitedMessageHandler(serverStream, BulwarkJson.CreateFormatter()), logger);
+            server = new BulwarkJsonRpc(new HeaderDelimitedMessageHandler(serverStream, BulwarkJson.CreateFormatter()), logger, new RpcCallContext());
             server.AddLocalRpcTarget(new FailingTarget(logger));
             server.StartListening();
             client = new BulwarkClientRpc(new HeaderDelimitedMessageHandler(clientStream, BulwarkJson.CreateFormatter()));
