@@ -110,6 +110,55 @@ export type ComplianceSeverityValue = 'Low' | 'Medium' | 'High';
 
 export type ComplianceStatusValue = 'Pass' | 'Warning' | 'Fail' | 'NotApplicable' | 'Unknown';
 
+export interface CustomScanRequest {
+  path: string;
+}
+
+export interface DefenderOperationInfo {
+  operation: DefenderOperationKind;
+  startedAt: string;
+}
+
+export type DefenderOperationKind = 'QuickScan' | 'FullScan' | 'CustomScan' | 'SignatureUpdate';
+
+export type DefenderScanKind = 'Quick' | 'Full';
+
+export interface DefenderStatusInfo {
+  available: boolean;
+  unavailableReason: string | null;
+  amRunningMode: string | null;
+  antivirusEnabled: boolean;
+  realTimeProtectionEnabled: boolean;
+  behaviorMonitorEnabled: boolean;
+  isTamperProtected: boolean | null;
+  engineVersion: string | null;
+  signatureVersion: string | null;
+  signatureLastUpdated: string | null;
+  quickScanEndTime: string | null;
+  fullScanEndTime: string | null;
+  currentScan: DefenderOperationInfo | null;
+  currentUpdate: DefenderOperationInfo | null;
+}
+
+export interface DefenderThreatDetailInfo {
+  threatId: number;
+  threatName: string;
+  severityId: number;
+  detectedAt: string;
+  actionTaken: string | null;
+  resources: string[];
+  isActive: boolean;
+}
+
+export interface DefenderThreatInfo {
+  threatId: number;
+  threatName: string;
+  severityId: number;
+  detectedAt: string;
+  actionTaken: string | null;
+  isActive: boolean;
+}
+
 export type EventOutcomeValue = 'Observed' | 'Allowed' | 'Blocked' | 'Simulated' | 'Reverted' | 'Failed';
 
 export interface EventPage {
@@ -284,3 +333,7 @@ export interface SetFeatureModeRequest {
 }
 
 export type SignatureStatusValue = 'Signed' | 'Unsigned' | 'Invalid' | 'FileNotFound' | 'Unknown';
+
+export interface StartDefenderScanRequest {
+  kind: DefenderScanKind;
+}

@@ -38,6 +38,18 @@ public sealed class RpcTargetRegistrationTests
         public Task<ComplianceReportInfo> RunComplianceCheckAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<DefenderStatusInfo> GetDefenderStatusAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<DefenderThreatInfo>> GetDefenderThreatsAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<MutationResult> StartDefenderScanAsync(StartDefenderScanRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<MutationResult> UpdateDefenderSignaturesAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<AutostartListInfo> GetAutostartEntriesAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

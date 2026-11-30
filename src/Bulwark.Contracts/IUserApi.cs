@@ -28,6 +28,26 @@ public interface IUserApi
     /// <summary>立即运行一次合规检查（只读、按需，不受功能模式限制）。30 秒内只能运行一次，否则 RateLimited。</summary>
     Task<ComplianceReportInfo> RunComplianceCheckAsync(CancellationToken cancellationToken);
 
+    /// <summary>Defender 防护状态与壁垒发起的、正在进行的操作（只读、按需）。</summary>
+    Task<DefenderStatusInfo> GetDefenderStatusAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Defender 威胁记录，按检测时间倒序，最多 200 条（只读、按需）。
+    /// 不含受影响的文件路径等资源：它们可能位于其他用户的私有目录中（ADR-0009 §6）。
+    /// </summary>
+    Task<IReadOnlyList<DefenderThreatInfo>> GetDefenderThreatsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 发起快速 / 全盘扫描（ADR-0009 §6 登记的 Operate 例外）：经改动闸门，立即返回，不等待扫描结束。
+    /// 扫描进行中 → Conflict；距上一次被接受的扫描请求不足 1 分钟 → RateLimited。写审计事件。
+    /// </summary>
+    Task<MutationResult> StartDefenderScanAsync(StartDefenderScanRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 更新病毒库（ADR-0009 §6 登记的 Operate 例外）：经改动闸门，立即返回。
+    /// 更新进行中 → Conflict；距上一次被接受的更新请求不足 5 分钟 → RateLimited。写审计事件。
+    /// </summary>
+    Task<MutationResult> UpdateDefenderSignaturesAsync(CancellationToken cancellationToken);
     /// <summary>
     /// 整台机器（包括其他已登录用户）的自启动项及签名（ADR-0011 §1–§3）。按需只读，不受功能模式限制；
     /// 结果缓存 30 秒（ADR-0009 §1.1）。

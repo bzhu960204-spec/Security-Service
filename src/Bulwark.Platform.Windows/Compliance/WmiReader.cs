@@ -10,9 +10,13 @@ internal static class WmiReader
     public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>执行查询，把每个实例的全部属性复制为字典（属性名不区分大小写）。</summary>
-    public static IReadOnlyList<IReadOnlyDictionary<string, object?>> Query(string scopePath, string wql, CancellationToken cancellationToken)
+    public static IReadOnlyList<IReadOnlyDictionary<string, object?>> Query(string scopePath, string wql, CancellationToken cancellationToken) =>
+        Query(scopePath, wql, QueryTimeout, cancellationToken);
+
+    /// <summary>同上，指定查询超时。</summary>
+    public static IReadOnlyList<IReadOnlyDictionary<string, object?>> Query(string scopePath, string wql, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        using var searcher = CreateSearcher(scopePath, wql);
+        using var searcher = CreateSearcher(scopePath, wql, timeout);
         using var results = searcher.Get();
         var list = new List<IReadOnlyDictionary<string, object?>>();
         foreach (var item in results)
@@ -36,7 +40,7 @@ internal static class WmiReader
         string thisRole,
         CancellationToken cancellationToken)
     {
-        using var searcher = CreateSearcher(scopePath, wql);
+        using var searcher = CreateSearcher(scopePath, wql, QueryTimeout);
         using var results = searcher.Get();
         foreach (var item in results)
         {
@@ -55,7 +59,7 @@ internal static class WmiReader
                     relatedRole: relatedRole,
                     thisRole: thisRole,
                     classDefinitionsOnly: false,
-                    options: CreateOptions());
+                    options: CreateOptions(QueryTimeout));
                 var list = new List<IReadOnlyDictionary<string, object?>>();
                 foreach (var member in related)
                 {
@@ -79,12 +83,12 @@ internal static class WmiReader
     public static bool IsAccessDenied(ManagementException exception) =>
         exception.ErrorCode == ManagementStatus.AccessDenied;
 
-    private static ManagementObjectSearcher CreateSearcher(string scopePath, string wql) =>
-        new(new ManagementScope(scopePath), new ObjectQuery(wql), CreateOptions());
+    private static ManagementObjectSearcher CreateSearcher(string scopePath, string wql, TimeSpan timeout) =>
+        new(new ManagementScope(scopePath), new ObjectQuery(wql), CreateOptions(timeout));
 
-    private static EnumerationOptions CreateOptions() => new()
+    private static EnumerationOptions CreateOptions(TimeSpan timeout) => new()
     {
-        Timeout = QueryTimeout,
+        Timeout = timeout,
         ReturnImmediately = true,
         Rewindable = false,
     };

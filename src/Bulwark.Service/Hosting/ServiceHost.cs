@@ -10,6 +10,7 @@ using Bulwark.Platform.Windows.Services;
 using Bulwark.Service.Autostart;
 using Bulwark.Service.Boot;
 using Bulwark.Service.Compliance;
+using Bulwark.Service.Defender;
 using Bulwark.Service.Degraded;
 using Bulwark.Service.Events;
 using Bulwark.Service.Features;
@@ -84,6 +85,7 @@ internal static class ServiceHost
         builder.Services.AddEventPipeline();
         builder.Services.AddFeatureHost();
         builder.Services.AddCompliance();
+        builder.Services.AddDefender();
         builder.Services.AddAutostart();
         builder.Services.AddBoot();
         builder.Services.AddHostedService<ServiceLifetimeLogger>();

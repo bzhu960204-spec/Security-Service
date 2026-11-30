@@ -5,6 +5,7 @@ using Bulwark.Core.Diagnostics;
 using Bulwark.Core.Events;
 using Bulwark.Core.Features;
 using Bulwark.Core.Safety;
+using Bulwark.Service.Defender;
 using Bulwark.Service.Features;
 using Bulwark.Service.Safety;
 
@@ -26,6 +27,7 @@ internal sealed partial class AdminApiTarget(
     FeatureRegistry features,
     IFeatureModeConfiguration featureModes,
     FeatureSupervisor supervisor,
+    DefenderApi defender,
     ICorrelationContext correlation,
     TimeProvider timeProvider,
     ILogger<AdminApiTarget> logger) : IAdminApi
@@ -181,6 +183,21 @@ internal sealed partial class AdminApiTarget(
                 record.Feature);
         }
     }
+
+    // 路径校验、闸门、审计（admin.startDefenderCustomScan）都在 DefenderApi 中
+    public Task<MutationResult> StartDefenderCustomScanAsync(CustomScanRequest request, CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            throw RpcErrors.InvalidArgument("缺少请求参数。");
+        }
+
+        return defender.StartCustomScanAsync(Caller.Context, request.Path, cancellationToken);
+    }
+
+    // 完整威胁记录（含资源路径）只在管理员管道提供；审计（admin.getDefenderThreatDetails）在 DefenderApi 中
+    public Task<IReadOnlyList<DefenderThreatDetailInfo>> GetDefenderThreatDetailsAsync(CancellationToken cancellationToken) =>
+        defender.GetThreatDetailsAsync(Caller.Context, cancellationToken);
 
     private (FeatureId Id, FeatureDescriptor Descriptor) RequireRegisteredFeature(string? value)
     {

@@ -26,6 +26,8 @@ CreateFile
 GetFileInformationByHandle
 CreateHardLink
 SetFileSecurity
+GetFinalPathNameByHandle
+WIN32_ERROR
 WinVerifyTrust
 WINTRUST_ACTION_GENERIC_VERIFY_V2
 WINTRUST_DATA
