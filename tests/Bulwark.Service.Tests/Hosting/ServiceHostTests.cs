@@ -48,6 +48,27 @@ public sealed class ServiceHostTests
         Assert.Contains("FeatureSupervisor started: 1 feature(s), 1 with a runner", content, StringComparison.Ordinal);
     }
 
+    // 评审 O1：托管服务逆序停止；事件泵必须在功能宿主之后停止，才能写入运行体停止过程中发布的事件
+    [Fact]
+    public void Host_HostedServiceOrder_EventPumpStartsBeforeFeatureSupervisor()
+    {
+        using var temp = TempDirectory.Create();
+        var paths = AppPaths.CreateForTest(ProcessRole.Service, temp.Path, temp.Path, Path.Combine(temp.Path, "config"));
+        using var host = ServiceHost.CreateBuilder(
+            ["--environment", Environments.Development],
+            builder =>
+            {
+                builder.Services.AddSingleton<IAppPaths>(paths);
+                builder.Services.AddSingleton(new IpcOptions { PipeNameSuffixOverride = IpcTestServer.NewSuffix() });
+            }).Build();
+
+        var order = host.Services.GetServices<IHostedService>().Select(s => s.GetType().Name).ToList();
+        var pump = order.IndexOf("EventPublisherPump");
+        var supervisor = order.IndexOf("FeatureSupervisor");
+
+        Assert.True(pump >= 0 && supervisor > pump, string.Join(", ", order));
+    }
+
     [Fact]
     public async Task Host_OnlyLoggerFactoryDisposed_FlushesAsyncLogToFile()
     {

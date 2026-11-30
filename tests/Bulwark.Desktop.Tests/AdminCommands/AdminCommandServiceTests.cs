@@ -115,6 +115,7 @@ public sealed class AdminCommandServiceTests : IDisposable
             () => CreateService().RunAsync(new AdminCommandRequest { Command = AdminCommand.DefenderCustomScan }, Ct));
 
         Assert.Equal(RpcErrorCodes.InvalidArgument, error.Code);
+        Assert.Equal(AdminCommandService.UnsupportedFolderMessage, error.Message);
         Assert.Empty(_launcher.ReceivedCalls());
     }
 
@@ -125,6 +126,7 @@ public sealed class AdminCommandServiceTests : IDisposable
             () => CreateService().RunAsync(new AdminCommandRequest { Command = AdminCommand.DefenderCustomScan, Feature = "x" }, Ct));
 
         Assert.Equal(RpcErrorCodes.InvalidArgument, error.Code);
+        Assert.NotEqual(AdminCommandService.UnsupportedFolderMessage, error.Message);
         Assert.Empty(_picker.ReceivedCalls());
     }
 

@@ -83,6 +83,82 @@ public sealed class NotificationHubTests
         await Eventually.AssertAsync(() => healthy.Received.Count == 2, "healthy connection notified again");
     }
 
+    // 评审 R1：对端不读取管道时发送永远挂起；不得无限累积未完成的发送，超时后断开
+    [Fact]
+    public async Task Publish_ClientNotReading_OneSendInFlightThenDisconnectedAfterTimeout()
+    {
+        var time = new FakeTimeProvider();
+        await using var stalled = Connection.Create();
+        await using var healthy = Connection.Create();
+        var stalledSends = 0;
+        var neverCompletes = new TaskCompletionSource();
+        using var hub = new NotificationHub(time, NullLogger<NotificationHub>.Instance, (rpc, notification) =>
+        {
+            if (rpc == stalled.Server)
+            {
+                Interlocked.Increment(ref stalledSends);
+                return neverCompletes.Task;
+            }
+
+            return rpc.NotifyAsync(NotificationHub.MethodName, notification);
+        });
+        hub.Register(stalled.Server);
+        hub.Register(healthy.Server);
+
+        // 8 个窗口共 4 秒，仍在发送超时之内
+        for (var i = 1; i <= 8; i++)
+        {
+            hub.Publish(new ServerNotification { Topic = NotificationTopic.EventsAppended, MaxSeverity = EventSeverityLevel.Info });
+            time.Advance(NotificationHub.CoalesceWindow);
+            var expected = i;
+            await Eventually.AssertAsync(() => healthy.Received.Count == expected, "healthy connection notified every window");
+        }
+
+        Assert.Equal(1, Volatile.Read(ref stalledSends));
+        Assert.Equal(2, hub.ConnectionCount);
+
+        time.Advance(NotificationHub.SendTimeout);
+
+        await Eventually.AssertAsync(() => hub.ConnectionCount == 1, "stalled connection unregistered");
+        await Eventually.AssertAsync(() => stalled.Server.Completion.IsCompleted, "stalled connection closed");
+        Assert.Equal(1, Volatile.Read(ref stalledSends));
+        hub.Publish(new ServerNotification { Topic = NotificationTopic.FeaturesChanged });
+        time.Advance(NotificationHub.CoalesceWindow);
+        await Eventually.AssertAsync(() => healthy.Received.Count == 9, "healthy connection still notified");
+    }
+
+    [Fact]
+    public async Task Publish_WhileSendInFlight_MergesTopicsAndSendsThemAfterCompletion()
+    {
+        var time = new FakeTimeProvider();
+        await using var connection = Connection.Create();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sent = new ConcurrentQueue<ServerNotification>();
+        using var hub = new NotificationHub(time, NullLogger<NotificationHub>.Instance, async (_, notification) =>
+        {
+            sent.Enqueue(notification);
+            await gate.Task;
+        });
+        hub.Register(connection.Server);
+
+        hub.Publish(new ServerNotification { Topic = NotificationTopic.FeaturesChanged });
+        time.Advance(NotificationHub.CoalesceWindow);
+        hub.Publish(new ServerNotification { Topic = NotificationTopic.EventsAppended, MaxSeverity = EventSeverityLevel.Info });
+        time.Advance(NotificationHub.CoalesceWindow);
+        hub.Publish(new ServerNotification { Topic = NotificationTopic.EventsAppended, MaxSeverity = EventSeverityLevel.Critical });
+        time.Advance(NotificationHub.CoalesceWindow);
+        await Eventually.SettleAsync();
+        Assert.Single(sent);
+
+        gate.SetResult();
+
+        await Eventually.AssertAsync(() => sent.Count == 2, "merged notification sent after the first completed");
+        await Eventually.SettleAsync();
+        Assert.Equal(2, sent.Count);
+        Assert.Contains(sent, n => n is { Topic: NotificationTopic.EventsAppended, MaxSeverity: EventSeverityLevel.Critical });
+        Assert.Equal(1, hub.ConnectionCount);
+    }
+
     [Fact]
     public void Publish_NoConnectionsOrNull_DoesNotThrow()
     {
