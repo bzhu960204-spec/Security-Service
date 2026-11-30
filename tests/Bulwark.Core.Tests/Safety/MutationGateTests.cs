@@ -394,6 +394,27 @@ public sealed class MutationGateTests : IDisposable
         Assert.Contains("internal.type", _store.Records.Single().Error, StringComparison.Ordinal);
     }
 
+    // 评审 R2：Cli 超时或 Ctrl+C 取消调用时，已经开始的撤销必须完成并记录，而不是停在一半
+    [Fact]
+    public async Task Revert_CallerCancelsWhileHandlerRuns_RevertCompletesAndIsRecorded()
+    {
+        var handler = new BlockingUndoHandler();
+        using var gate = new MutationGate(_modes, _store, _events, [handler], _time, NullLogger<MutationGate>.Instance);
+        var id = _store.Add(AppliedRecord(new UndoRecord(BlockingUndoHandler.Type, "{}")));
+        using var cts = new CancellationTokenSource();
+
+        var revert = gate.RevertAsync(id, Context, cts.Token);
+        await handler.Started.Task.WaitAsync(Ct);
+        await cts.CancelAsync();
+        handler.Release.SetResult();
+        var outcome = await revert;
+
+        Assert.Equal(MutationDisposition.Applied, outcome.Disposition);
+        Assert.False(handler.ReceivedToken.CanBeCanceled);
+        Assert.Equal(MutationStatus.Reverted, _store.Records.Single().Status);
+        Assert.Contains(_events.Events, e => e.Kind == EventKinds.MutationReverted);
+    }
+
     private MutationRecord AppliedRecord(UndoRecord? undo) => new()
     {
         Feature = RecordingMutation.TestFeature,
@@ -416,6 +437,26 @@ public sealed class MutationGateTests : IDisposable
         {
             Calls++;
             return Mode;
+        }
+    }
+
+    private sealed class BlockingUndoHandler : IUndoHandler
+    {
+        public const string Type = "test.blocking";
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CancellationToken ReceivedToken { get; private set; }
+
+        public string UndoType => Type;
+
+        public async Task RevertAsync(UndoRecord undo, CancellationToken cancellationToken)
+        {
+            ReceivedToken = cancellationToken;
+            Started.SetResult();
+            await Release.Task.WaitAsync(cancellationToken);
         }
     }
 }

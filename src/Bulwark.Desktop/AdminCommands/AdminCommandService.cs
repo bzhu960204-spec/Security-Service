@@ -16,6 +16,7 @@ internal sealed partial class AdminCommandService
     internal const string CliFileName = "bulwark-cli.exe";
     internal const string DevelopmentArgument = "--dev";
     internal const int NotStartedExitCode = -1;
+    internal const string UnsupportedFolderMessage = "不支持该文件夹：只能扫描本机磁盘上的文件夹。";
 
     private readonly IElevatedProcessLauncher _launcher;
     private readonly IFolderPicker _folderPicker;
@@ -75,10 +76,12 @@ internal sealed partial class AdminCommandService
     private async Task<AdminCommandResult> RunExclusiveAsync(AdminCommandRequest request, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> arguments;
+        var requestValidated = false;
         try
         {
             // 先校验网页传来的请求，再弹对话框
             AdminCommandBuilder.ValidateRequest(request);
+            requestValidated = true;
 
             string? customScanPath = null;
             if (request.Command == AdminCommand.DefenderCustomScan)
@@ -95,7 +98,12 @@ internal sealed partial class AdminCommandService
         catch (ArgumentException ex)
         {
             LogRejected(ex, request.Command);
-            throw new BulwarkRpcException(RpcErrorCodes.InvalidArgument, "管理员操作的参数无效。", innerException: ex);
+
+            // 请求本身合法、用户在对话框中选了不支持的文件夹：给出用户能理解的说明（ADR-0009 §5.2）
+            var message = requestValidated && request.Command == AdminCommand.DefenderCustomScan
+                ? UnsupportedFolderMessage
+                : "管理员操作的参数无效。";
+            throw new BulwarkRpcException(RpcErrorCodes.InvalidArgument, message, innerException: ex);
         }
 
         // 紧急开关总是作用于本机安装的服务和 %ProgramData% 中的标记，不加 --dev

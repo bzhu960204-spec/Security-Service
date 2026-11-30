@@ -116,11 +116,8 @@ public sealed partial class MutationGate : IMutationGate, IDisposable
             {
                 try
                 {
-                    await handler.RevertAsync(record.Undo, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
+                    // 撤销一旦开始就不受调用取消影响：中途停下会留下“已部分撤销、记录仍是 Applied”的状态（ADR-0004 §4）
+                    await handler.RevertAsync(record.Undo, CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

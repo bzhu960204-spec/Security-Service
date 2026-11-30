@@ -1,6 +1,7 @@
 using Bulwark.Core;
 using Bulwark.Core.Hosting;
 using Bulwark.Platform.Windows.Hosting;
+using Bulwark.Service.Features;
 using Bulwark.Service.Hosting;
 using Bulwark.Service.Ipc;
 using Bulwark.Service.Tests.Ipc;
@@ -35,6 +36,8 @@ public sealed class ServiceHostTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
             await host.StartAsync(timeout.Token);
+            // .NET 10：BackgroundService 的 ExecuteAsync 整体在后台任务上运行，立即停止可能赶在功能宿主记录启动日志之前
+            await host.Services.GetRequiredService<FeatureSupervisor>().Started.WaitAsync(timeout.Token);
             await host.StopAsync(timeout.Token);
         }
 
@@ -46,6 +49,27 @@ public sealed class ServiceHostTests
         Assert.Contains("[INF] Bulwark.Service.Hosting.ServiceLifetimeLogger", content, StringComparison.Ordinal);
         // 功能宿主启动；compliance.check（T1.20）是唯一登记的功能
         Assert.Contains("FeatureSupervisor started: 1 feature(s), 1 with a runner", content, StringComparison.Ordinal);
+    }
+
+    // 评审 O1：托管服务逆序停止；事件泵必须在功能宿主之后停止，才能写入运行体停止过程中发布的事件
+    [Fact]
+    public void Host_HostedServiceOrder_EventPumpStartsBeforeFeatureSupervisor()
+    {
+        using var temp = TempDirectory.Create();
+        var paths = AppPaths.CreateForTest(ProcessRole.Service, temp.Path, temp.Path, Path.Combine(temp.Path, "config"));
+        using var host = ServiceHost.CreateBuilder(
+            ["--environment", Environments.Development],
+            builder =>
+            {
+                builder.Services.AddSingleton<IAppPaths>(paths);
+                builder.Services.AddSingleton(new IpcOptions { PipeNameSuffixOverride = IpcTestServer.NewSuffix() });
+            }).Build();
+
+        var order = host.Services.GetServices<IHostedService>().Select(s => s.GetType().Name).ToList();
+        var pump = order.IndexOf("EventPublisherPump");
+        var supervisor = order.IndexOf("FeatureSupervisor");
+
+        Assert.True(pump >= 0 && supervisor > pump, string.Join(", ", order));
     }
 
     [Fact]

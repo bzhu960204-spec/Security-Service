@@ -51,6 +51,7 @@ internal sealed partial class FeatureSupervisor : BackgroundService
     private readonly int _runnerCount;
     private IReadOnlyList<FeatureStatus> _lastPublished = [];
     private CancellationToken _stoppingToken;
+    private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public FeatureSupervisor(
         FeatureRegistry registry,
@@ -69,6 +70,12 @@ internal sealed partial class FeatureSupervisor : BackgroundService
         _slots = [.. registry.Descriptors.Select(d => new Slot(d, registry.FindRunner(d.Id)))];
         _runnerCount = _slots.Count(s => s.Runner is not null);
     }
+
+    /// <summary>
+    /// ExecuteAsync 已开始（已订阅变化并记录启动日志）。.NET 10 的 BackgroundService 在后台任务上运行整个 ExecuteAsync，
+    /// 宿主 StartAsync 返回时它不一定已经开始；测试用它等待。
+    /// </summary>
+    internal Task Started => _started.Task;
 
     public IReadOnlyList<FeatureStatus> GetStatuses()
     {
@@ -108,6 +115,7 @@ internal sealed partial class FeatureSupervisor : BackgroundService
         state.Changed += OnSafetyChanged;
         _configuration.Changed += OnConfigurationChanged;
         LogStarted(_slots.Count, _runnerCount);
+        _started.TrySetResult();
 
         try
         {

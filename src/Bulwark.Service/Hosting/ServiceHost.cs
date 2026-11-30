@@ -77,9 +77,10 @@ internal static class ServiceHost
         }
 
         AddSafety(builder.Services);
-        // 顺序（hosted service 按注册顺序启动）：DatabaseInitializer → SafetyInitializer → FeatureSupervisor → 其他 → IPC
-        builder.Services.AddFeatureHost();
+        // 启动顺序（hosted service 按注册顺序启动、逆序停止）：DatabaseInitializer → SafetyInitializer → 事件泵 → FeatureSupervisor → 其他 → IPC。
+        // 事件泵在功能宿主之前注册，因此在所有运行体停止之后才排空退出，运行体停止过程中发布的事件不会丢失
         builder.Services.AddEventPipeline();
+        builder.Services.AddFeatureHost();
         builder.Services.AddCompliance();
         builder.Services.AddHostedService<ServiceLifetimeLogger>();
         builder.Services.AddBulwarkIpc();
