@@ -255,7 +255,9 @@ export function ActivityTab() {
           options={activityViewOptions.map((option) => ({ ...option }))}
           onChange={(value) => {
             setView(value);
-            scrollRef.current?.scrollTo({ top: 0 });
+            if (scrollRef.current) {
+              scrollRef.current.scrollTop = 0;
+            }
           }}
         />
         <Radio.Group
